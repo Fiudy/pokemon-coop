@@ -1,0 +1,52 @@
+# PokéCoop: laboratório do cabo virtual e roteiro de integração
+
+## Resultado de 18/12/2026
+
+O laboratório executa dois GBAs no mesmo processo WASM com cabo virtual. Dois clientes WebSocket recebem somente a sua própria tela e enviam seu controle. A emulação espera o segundo participante, pausa quando a conexão fecha e zera botões pendentes. Serve apenas em loopback e não dispõe de API de save. Não foi conectado ao mapa, aos convites ou ao volume da campanha.
+
+- **Controle negativo:** um núcleo isolado mostrou `NO LINK`.
+- **Controle positivo:** dois núcleos vinculados mostraram `LINK ACTIVE` com a ROM diagnóstica. Duas abas no mesmo computador mostraram papéis P1 e P2 e telas distintas. Ao fechar P2, P1 voltou a aguardar.
+- **FireRed Speedchoice:** a ROM local existente renderizou nos dois núcleos em uma prova de inicialização separada, sem abrir nenhum save. Isso não valida o menu de link, duelo, troca ou transferência de progresso.
+- **EmulatorJS atual:** o pacote oficial `mgba-wasm.data` 4.2.3 é o core 2.0.2, com wrapper Libretro. O app existente não liga o serial entre duas instâncias. O laboratório comprova outro runtime; não prova que a build atual ou seu Netplay oferece essa função.
+- **Pendentes:** duas máquinas físicas, latência na LAN, duelo com FireRed, troca persistente, credenciais de reconexão e coop de campanha. Ao fechar/reabrir uma aba no laboratório, a vaga pode ser reaproveitada; isso não é reconexão autenticada.
+
+## Reproduzir em Windows com Node 24 e Docker
+
+```powershell
+npm.cmd ci --ignore-scripts
+powershell -File lab/prepare.ps1
+$env:POKECOOP_LINK_ASSETS = (Resolve-Path ./link-spike-assets).Path
+node --test lab/*.test.mjs
+node lab/run.mjs ./link-spike-assets
+```
+
+Abra `http://127.0.0.1:8086/` em duas abas. Não exponha o laboratório na rede: ele não autentica jogadores. Use Ctrl+C para encerrar. Nada debaixo de `link-spike-assets/` deve ser commitado. O preparo baixa fontes e binário do fork com revisão fixa e confere o SHA-256 do JS e WASM. A imagem do compilador precisa estar disponível no Docker; os artefatos não entram na imagem do jogo. O cabeçalho da fixture precisou de título GBA de 12 bytes e checksum correto; a execução desse núcleo exigiu preencher a pequena ROM diagnóstica até 1 MiB. Sem `POKECOOP_LINK_ASSETS`, os dois testes de emulação são ignorados de propósito.
+
+## Próximos critérios de aceite
+
+1. **Duelo amistoso nativo:** dois processos de navegador em máquinas diferentes recebem pelo servidor a mesma luta de link do FireRed. Validar menu nativo, primeira ação de cada lado, dano, troca de Pokémon, resultado, cancelamento e queda. Preparar o duelo a partir de cópias de dois saves de QA; comprovar checksum idêntico dos saves de campanha antes e depois. Não assinalar vitória no painel sem confirmação dos dois lados.
+2. **Troca:** travar as duas revisões dos saves, invalidar aceite após qualquer alteração e aplicar o par de saves produzidos pela troca nativa em uma transação recuperável. Não construir Pokémon a partir do painel de equipe: ele não inclui os dados completos do monstro. Usar identificador idempotente e um registro durável: se o servidor cair, ou o par não foi publicado, ou ambos os saves novos são recuperados. Exercitar a interrupção antes da confirmação, entre a gravação dos dois arquivos e depois de confirmar antes de reenviar.
+3. **Janice 2v2:** o cabo não ensina o script da Janice a distribuir controle para dois humanos. Implementar no patch de campanha a entrada explícita do segundo jogador, com um Pokémon ativo por pessoa e ação por turno. Preservar o solo. Validar vitória individual, papel de ajudante sem recompensa, pausa com prazo e desistência sem alterações. Só depois replicar em treinadores, rival e ginásios.
+4. **Antes de publicar:** teste de revisões de SRAM/checkpoint, caminhos solo e campanha em fases diferentes, reinício do servidor, perfis separados e regressão na 8080. Medir custo e latência de transmitir vídeo antes de escolher o formato de produção.
+
+## Skills aplicadas
+
+- **Software Engineering:** checkout separado e smoke test no ponto em que o usuário acessa o laboratório.
+- **Brainstorming:** comparei cabo nativo, simulação web e hospedagem dos dois núcleos. O piloto preserva o combate nativo; o simulador não é apresentado como substituto.
+- **Writing Plans:** critérios de entrega separados por duelo, troca e campanha; validação de recuperação antes de promover.
+- **Test-Driven Development:** escrevi primeiro os testes de pausa e controle independente e só depois implementei a sessão.
+- **Verification Before Completion:** separei os testes da ligação diagnóstica das funções reais ainda não demonstradas.
+- **Browser:** conferi os dois framebuffers na página real e o estado de espera após desligar um participante.
+
+## Repositórios e como foram usados
+
+| Repositório | Uso |
+| --- | --- |
+| [Spuds0588/mgba-splitscreen](https://github.com/Spuds0588/mgba-splitscreen/tree/a8cb708e04be7d0ba8eabfd6b44349a43bc59607) | **Usado no laboratório.** WASM e fixture em revisão fixa. O script baixa localmente; não há binários do fork ou ROMs neste PR. O fork indica MPL-2.0. |
+| [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) e [core mGBA](https://github.com/EmulatorJS/mgba) | **Inspecionados.** Baseline Libretro do projeto; conferi os metadados do [pacote distribuído](https://cdn.emulatorjs.org/4.2.3/data/cores/) e o carregador existente. |
+| [mgba-emu/mgba](https://github.com/mgba-emu/mgba) | **Referência.** Cabo local e arquitetura de emulação; não troquei o núcleo padrão do jogo por ele. |
+| [Aelvryx/mgba-wifi-link](https://github.com/Aelvryx/mgba-wifi-link) | **Avaliado.** Referência para sincronizar entre máquinas via Netpacket, mas a compatibilidade com o loader web não está comprovada. Não incorporado. |
+| [pret/pokefirered](https://github.com/pret/pokefirered) | **Referência técnica para a próxima fase.** Decompilação pública para leitura dos scripts, link e campanha; nenhum arquivo importado. |
+| [smogon/pokemon-showdown](https://github.com/smogon/pokemon-showdown) | **Avaliado e não adotado.** Simulação separada não resolve o cabo, as trocas ou os saves nativos. |
+
+Não redistribua ROMs de varejo. Antes de promover um fork ou o seu binário, verificar licenças e avisos dos componentes e a política de distribuição.
