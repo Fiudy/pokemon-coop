@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {TOWN_MAP_BYTES, UX_V1_BYTES} from '../native-ux.js';
 
 const iwram = [0x03000000, 0x03008000];
 const ewram = [0x02000000, 0x02040000];
@@ -21,7 +22,7 @@ export const profileSymbols = Object.freeze({
   battlerPartyIndexes:['gBattlerPartyIndexes',ewram], battlerPositions:['gBattlerPositions',ewram],
   battlersCount:['gBattlersCount',ewram], absentBattlers:['gAbsentBattlerFlags',ewram],
 });
-export function buildNativeProfile(bytes, symbolLines, { ux = false } = {}) {
+export function buildNativeProfile(bytes, symbolLines, { ux = false, townMap = false } = {}) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 192 || bytes.length > 33554432 ||
       String.fromCharCode(...bytes.subarray(0xac,0xb0)) !== 'BPRE') throw Error('ROM FireRed (BPRE) incompatível.');
   const names = new Map();
@@ -42,7 +43,8 @@ export function buildNativeProfile(bytes, symbolLines, { ux = false } = {}) {
   const symbols=Object.fromEntries(Object.entries(profileSymbols).map(([key, spec])=>[
     key, key==='menus' ? spec.map(name=>address(name,code,true)) : address(...spec),
   ]));
-  const mailboxBytes = ux ? 288 : 164;
+  if (townMap) symbols.townMap = address('CB2_RegionMap',code,true);
+  const mailboxBytes = townMap ? TOWN_MAP_BYTES : ux ? UX_V1_BYTES : 164;
   if (symbols.mailbox%4 || symbols.mailbox+mailboxBytes>ewram[1]) throw Error('mailbox inválido na EWRAM.');
   if (symbols.whiteoutHealScript>=symbols.fieldPoisonScript) throw Error('Intervalo de recuperação inválido.');
   return { rom:createHash('sha256').update(bytes).digest('hex'), symbols, mailboxBytes };
@@ -50,12 +52,12 @@ export function buildNativeProfile(bytes, symbolLines, { ux = false } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [rom, sym, option, ...rest] = process.argv.slice(2);
-  if (!rom || !sym || (option && option !== '--ux-v1') || rest.length) {
-    console.error('Uso: node lab/native-profile-tool.mjs <rom.gba> <rom.sym> [--ux-v1]');
+  if (!rom || !sym || (option && !['--ux-v1','--town-map'].includes(option)) || rest.length) {
+    console.error('Uso: node lab/native-profile-tool.mjs <rom.gba> <rom.sym> [--ux-v1|--town-map]');
     process.exitCode = 1;
   } else {
     try {
-      const result = buildNativeProfile(await readFile(rom), await readFile(sym,'utf8'),{ux:option==='--ux-v1'});
+      const result = buildNativeProfile(await readFile(rom), await readFile(sym,'utf8'),{ux:option==='--ux-v1',townMap:option==='--town-map'});
       console.log(JSON.stringify(result,null,2));
     } catch (error) {
       console.error(error.message);

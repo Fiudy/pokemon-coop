@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readMapState, speedchoice, startMap } from '../map.js';
-import { nativeProfileFor, nativeRom, previewNativeRom, journeyNativeRom } from '../native-profile.js';
+import { nativeProfileFor, nativeRom, previewNativeRom, journeyNativeRom, townMapNativeRom } from '../native-profile.js';
 
 function fieldSnapshot(elevation, rom, questState = 0, questAddress) {
   const profile = nativeProfileFor(rom)?.symbols ?? { main: 0x030030f0, saveBlock1: 0x03005008,
@@ -118,4 +118,44 @@ test('starting recap clears presence and native peers once, skips checkpoints, t
   tick();
   assert.equal(messages.at(-1).type,'player_state');
   assert.equal(sample().state.active,true);
+});
+
+test('Town Map keeps its verified origin through the Bag without exposing old recap locations',t=>{
+  const {messages,connect,tick,sample}=mapHarness(t);
+  const {symbols,mailboxBytes}=nativeProfileFor(townMapNativeRom);
+  const bytes=fieldSnapshot(3,townMapNativeRom);
+  const snapshot=new DataView(bytes.buffer);
+  const ew=address=>0x21000+address-0x02000000;
+  const callback=0x19000+symbols.main-0x03000000+4;
+  const save=ew(0x02001000), object=ew(symbols.objects);
+  snapshot.setUint8(save+4,3);
+  snapshot.setUint8(save+5,2);
+  snapshot.setInt16(object+0x10,17,true);
+  snapshot.setInt16(object+0x12,12,true);
+  snapshot.setUint8(ew(symbols.mapHeader)+0x14,0x5a);
+  const HEAPU8=new Uint8Array(mailboxBytes+32), mailbox=new DataView(HEAPU8.buffer);
+  mailbox.setUint32(0,0x434f4f50,true);
+  mailbox.setUint32(16,0x4557524d,true);
+  mailbox.setUint32(164,0x31585550,true);
+  mailbox.setUint32(288,0x3150414d,true);
+  const teammate={playerId:'0123456700000000',nickname:'Leaf',mapGroup:3,mapNum:2,
+    x:18,y:12,elevation:3,facing:1,gender:1,regionSection:0x5a,movementState:'idle',seq:1};
+  connect(townMapNativeRom,{getState:()=>bytes,Module:{HEAPU8}},[teammate]);
+  tick(100);
+  mailbox.setUint32(12,1,true);
+  tick(100);
+  assert.equal(mailbox.getUint8(300),1,'same area and within six tiles');
+  snapshot.setUint32(callback,symbols.menus[0],true);
+  tick(100);
+  assert.equal(messages.at(-1).type,'player_hidden','menu clears only outbound field presence');
+  snapshot.setUint32(callback,symbols.townMap,true);
+  tick(100);
+  assert.equal(mailbox.getUint8(300),1,'native map keeps the last real field origin');
+  assert.equal(mailbox.getUint8(312),1,'portrait matches the nearby female trainer');
+  assert.equal(sample().state.active,false,'region map does not capture a field checkpoint');
+  snapshot.setUint8(ew(symbols.questLogState),2);
+  tick(100);
+  assert.equal(mailbox.getUint8(300),0,'resume recap invalidates the old origin and the marker');
+  assert.equal(mailbox.getUint8(312),0xff);
+  assert.equal(sample(),null);
 });

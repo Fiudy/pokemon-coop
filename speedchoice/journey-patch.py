@@ -101,7 +101,29 @@ def patch_story_intro(path, anchor, coop_label, lines):
     path.write_text(source, encoding='utf-8')
 
 
+def patch_region_map(path, include_source=None):
+    source = path.read_text(encoding='utf-8')
+    source = replace_once(source, '#include "global.h"\n',
+                          '#include "global.h"\n#include "coop.h"\n')
+    decl = 'static void CB2_RegionMap(void);\n'
+    source = replace_once(source, decl, decl + 'static void CoopBeginTownMap(u8 type);\n'
+                          'static void CoopUpdateTownMap(void);\nstatic void CoopFreeTownMap(void);\n')
+    begin = '        sRegionMap->type = type;\n'
+    if source.count(begin) != 2:
+        raise ValueError("Expected two native Region Map constructors")
+    source = source.replace(begin, begin + '        CoopBeginTownMap(type);\n')
+    cleanup = '    FreePlayerIcon();\n    FreeAndResetGpuRegs();\n    DestroyTask(taskId);\n'
+    source = replace_once(source, cleanup, '    CoopFreeTownMap();\n' + cleanup)
+    prefix = 'static void CB2_RegionMap(void)\n{\n    RunTasks();\n'
+    source = replace_once(source, prefix, prefix + '    CoopUpdateTownMap();\n')
+    source += '\n#include "coop-region-map.inc"\n'
+    path.write_text(source, encoding='utf-8')
+    if include_source is not None:
+        path.with_name('coop-region-map.inc').write_bytes(include_source.read_bytes())
+
+
 def apply(root):
+    patch_region_map(root / 'src/region_map.c', pathlib.Path(__file__).with_name('coop-region-map.inc'))
     patch_center(root / 'data/scripts/pkmn_center_nurse.inc')
     specials = root / 'data/specials.inc'
     code = specials.read_text(encoding='utf-8')

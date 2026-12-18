@@ -2,7 +2,7 @@ import { nativeProfileFor } from "./native-profile.js";
 import { createCampaignDuelPause } from './campaign-duel-pause.js';
 import { attachCampaignDuelSurface } from './campaign-duel-surface.js';
 import { createCampaignDuelClient, connectCampaignArena } from './campaign-duel-client.js';
-import { inviteFeedbackCode, writeNativeUx, UX_V1_BYTES } from './native-ux.js';
+import { inviteFeedbackCode, writeNativeUx, UX_V1_BYTES, hasNativeTownMap, writeNativeTownMap, TOWN_MAP_BYTES } from './native-ux.js';
 import { readParty, showParty } from "./party.js";
 // Addresses from arm-none-eabi-nm on the ELF for this exact Speedchoice ROM.
 export const speedchoice =
@@ -59,6 +59,8 @@ export function readMapState(bytes, rom = speedchoice, includeParty = false) {
   const save = u32(iwram(profile.saveBlock1));
   const party = includeParty && variant && save >= 0x02000000 && save <= 0x0203ef00
     ? readParty(data, ewram, save, profile, inBattle) : undefined;
+  if (profile.townMap && callback === profile.townMap)
+    return { active: false, inBattle: false, townMap: true, party };
   if (callback !== profile.overworld)
     return { active: false, inBattle, atMenu: profile.menus.includes(callback), party };
 
@@ -111,6 +113,7 @@ export function readMapState(bytes, rom = speedchoice, includeParty = false) {
     x: s16(object + 0x10),
     y: s16(object + 0x12),
     elevation: u8(object + 0x0b) & 15,
+    ...(profile.townMap && profile.mapHeader ? {regionSection:u8(ewram(profile.mapHeader) + 0x14)} : {}),
     facing: u8(object + 0x18) & 15,
     gender: u8(avatar + 7),
     movementState,
@@ -198,6 +201,19 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
         if (matches(words, index)) candidates.push([index, words[index + 3]]);
       }
     },
+    updateTownMap(peers,local) {
+      if (mailboxBytes !== TOWN_MAP_BYTES || address === undefined) return;
+      const heap = manager.Module.HEAPU8;
+      if (address * 4 + mailboxBytes > heap.byteLength ||
+          !matches(new Uint32Array(heap.buffer),address)) return;
+      // The region-map screen pauses the field handshake. Refresh only its coarse marker tail.
+      const data = new DataView(heap.buffer,address * 4,mailboxBytes);
+      if (!hasNativeTownMap(data)) return;
+      version = (version + 2) >>> 0 || 2;
+      data.setUint32(4, version - 1, true);
+      writeNativeTownMap(data,peers.values(),local);
+      data.setUint32(4, version, true);
+    },
     update(local, peers, story, incoming, feedback) {
       if (!local?.active) return;
       const heap = manager.Module.HEAPU8;
@@ -216,6 +232,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
       const data = new DataView(heap.buffer, offset, mailboxBytes);
       version = (version + 2) >>> 0 || 2;
       data.setUint32(4, version - 1, true);
+      if (mailboxBytes === TOWN_MAP_BYTES) writeNativeTownMap(data,peers.values(),local);
       heap.fill(0, offset + 20, offset + 148);
       let index = 0;
       const names = [];
@@ -233,7 +250,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
         data.setUint8(entry + 10, peer.gender);
         data.setUint8(entry + 11, Number(peer.inBattle));
         data.setUint32(entry + 12, parseInt(peer.playerId.slice(0, 8), 16), true);
-        if (mailboxBytes===UX_V1_BYTES) names.push(peer.nickname);
+        if (mailboxBytes>=UX_V1_BYTES) names.push(peer.nickname);
         if (++index === 8) break;
       }
       if (story) {
@@ -244,7 +261,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
       }
       if (!story) {
         data.setUint8(160, 0);
-        if (mailboxBytes===UX_V1_BYTES) writeNativeUx(data,names,null,feedback);
+        if (mailboxBytes>=UX_V1_BYTES) writeNativeUx(data,names,null,feedback);
         data.setUint32(4, version, true);
         return;
       }
@@ -264,7 +281,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
         answer = data.getUint8(163);
         data.setUint8(163, 0);
       }
-      if (mailboxBytes===UX_V1_BYTES) writeNativeUx(data,names,incoming,feedback);
+      if (mailboxBytes>=UX_V1_BYTES) writeNativeUx(data,names,incoming,feedback);
       data.setUint32(4, version, true);
       return { request: data.getUint8(152), interaction, answer };
     },
@@ -415,6 +432,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     };
   }
   let checkpointSample;
+  let townMapOrigin;
   let ready = false;
   let stopped = false;
 
@@ -478,6 +496,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       campaignDuel?.disconnected();
       ready = false;
       peers.clear();
+      native?.updateTownMap(peers);
       incomingInvite = undefined;
       storyState = null;
       canReserve = false;
@@ -508,8 +527,16 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       const bytes = manager.getState();
       const previousLocal = local;
       local = readMapState(bytes, rom, partyDue);
-      // Clear remote sprites on entry without changing the campaign's story mailbox.
-      if (local.recap && !previousLocal?.recap) native?.update(lastMap ?? previousLocal, new Map());
+      // Keep the last verified field origin through Bag/menu transitions. The
+      // overworld fallback clears separately so the player is not a ghost.
+      if (local.active && local.regionSection!==undefined) townMapOrigin = {...local};
+      if (ready && local.townMap) native?.updateTownMap(peers,townMapOrigin);
+      // Clear cached positions on recap without changing the story mailbox.
+      if (local.recap && !previousLocal?.recap) {
+        townMapOrigin = undefined;
+        native?.updateTownMap(new Map());
+        native?.update(lastMap ?? previousLocal, new Map());
+      }
       const signal = local.recap ? undefined : native?.update(
         previousLocal, peers, mailboxStory(), incomingInvite, feedback,
       );
