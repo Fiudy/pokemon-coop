@@ -439,7 +439,8 @@ export function startMap(manager, room, rom, checkpoint) {
         canReserve = inLab;
         showStory();
       }
-      if (checkpoint) checkpointSample = { bytes, state: local };
+      // Keep the checkpoint metadata aligned with the native snapshot, not its smoothed presence.
+      if (checkpoint) checkpointSample = { bytes, state: { ...local } };
       if (!ready) return;
       if (partyDue) {
         lastPartyAt = now;

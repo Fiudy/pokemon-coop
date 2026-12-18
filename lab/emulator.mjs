@@ -12,10 +12,15 @@ export async function loadEngine(directory, players = 2) {
   return loadCore(directory, players);
 }
 
-export async function loadDuelEngine(directory, romFile) {
-  return loadCore(directory, 2, romFile);
+export async function loadDuelEngine(directory, romFile, { scratchSaves } = {}) {
+  if (scratchSaves !== undefined) {
+    assert.ok(Array.isArray(scratchSaves) && scratchSaves.length === 2
+      && Array.from(scratchSaves).every(save => save instanceof Uint8Array && save.byteLength === 0x20000),
+    'Expected two disposable 128 KiB arena saves');
+  }
+  return loadCore(directory, 2, romFile, scratchSaves);
 }
-async function loadCore(directory, players, romFile) {
+async function loadCore(directory, players, romFile, scratchSaves) {
   const read = (name) => readFile(resolve(directory, name));
   const [glue, binary, diagnosticRom] = await Promise.all([
     read('mgba-splitscreen-web.js'), read('mgba-splitscreen-web.wasm'), romFile ? readFile(romFile) : read('linktest.gba'),
@@ -45,7 +50,7 @@ async function loadCore(directory, players, romFile) {
     api._free(pointer);
   }
   if (romFile) for (const seat of [0,1]) {
-    const save = buildDuelSave(seat);
+    const save = scratchSaves?.[seat] ?? buildDuelSave(seat);
     const address = api._malloc(save.length);
     try {
       api.HEAPU8.set(save, address);

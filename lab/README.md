@@ -93,3 +93,62 @@ No teste manual, use dois perfis de navegador para a sala (abas do mesmo perfil 
 - [ws](https://github.com/websockets/ws#how-to-detect-and-close-broken-connections): dependência já existente e reaproveitada; ping/pong identifica quedas sem fechamento limpo. Frames atrasados são descartados quando o socket tem dados na fila.
 - [Pion WebRTC](https://github.com/pion/webrtc/tree/main/examples/play-from-disk): avaliado como opção para vídeo comprimido e Internet. Não foi integrado: o piloto mantém a mesma origem, o WebSocket existente e execução local.
 - **Skills:** Brainstorming e Writing Plans para delimitar treino vs. campanha; Test-Driven Development para vaga, aceite e reconexão; Systematic Debugging para corrigir a limpeza do temporizador; Verification Before Completion para rodar integração real e preservar saves byte a byte.
+
+## Aceite do piloto em duas máquinas (LAN privada)
+
+Use um host de teste e um segundo computador na mesma rede privada autorizada. Parta do servidor integrado acima, nunca de `lab/run.mjs`, que não autentica jogadores.
+
+1. No host, configure `ROOM_DATA` como diretório descartável, mantenha a ROM e os artefatos locais, e altere `HOST` de `127.0.0.1` para o IPv4 privado da interface de teste. Use uma única porta temporária livre para o piloto; não substitua a instância normal. Não encaminhe portas no roteador nem use túnel público.
+2. Nos dois computadores, abra o mesmo endereço privado do host. Use nomes fictícios, entre na mesma sala e aceite o convite de duelo. Não compartilhe a URL individual do duelo.
+3. Conclua um 1v1 de treino. Em uma segunda partida, desconecte o Wi-Fi do segundo computador durante a escolha de golpe e reconecte. O primeiro precisa ver a pausa e o segundo deve voltar à mesma vaga. Se o socket antigo ainda estiver ativo, a tela deve continuar tentando, sem bloquear a reconexão nem mover o controle para outro jogador.
+4. Repita a queda e espere mais de 30 segundos **após a pausa aparecer** no primeiro computador. O duelo deve encerrar sem vitória registrada; a sala deve aceitar um novo convite. A detecção de perda de rede pode levar alguns segundos antes de a janela de 30 segundos começar.
+5. Confirme que os saves descartáveis permanecem idênticos (SHA-256 antes/depois), guarde apenas os resultados do teste e encerre o servidor de QA. Não anexe ROM, saves, links individuais ou IP privado ao PR.
+
+Registre os navegadores e o resultado de cada rodada. Duas abas ou dois processos no mesmo PC não substituem esse aceite.
+
+## Onda seguinte: elegibilidade, times copiados e gravação recuperável
+
+Todos os itens abaixo usam dados sintéticos e ficam fora das rotas ativas do jogo. O piloto acessado pelo convite ainda abre apenas personagens de treino.
+
+- **Duelo:** o navegador diferencia sala vazia, jogo pausado, queda de conexão e expiração. Seu limite local de tentativa (45 s) cobre a detecção da queda mais os 30 s de reserva da vaga; não é o cronômetro do servidor. A página pode retornar à sala sem carregar o ticket.
+- **Time copiado:** `duel-campaign-party.mjs` extrai somente a equipe de FLASH1M (128 KiB), verifica os dois bancos rotativos, checksum dos setores e dos Pokémon, e só grava na cópia descartável do Cable Club. A prova de 1v1 usa um Pokémon diferente da fixture padrão e não devolve SRAM alguma à campanha. O formato de setores segue [pret/pokefirered: save.c](https://github.com/pret/pokefirered/blob/master/src/save.c). Isso não valida todos os IDs do jogo e não habilita o uso de saves de usuários. A integração ainda deve verificar a revisão da ROM, validar o conteúdo para a revisão exata, usar o mesmo identificador de save da sala e não tratar o checkpoint do emulador como FLASH.
+- **Troca:** o armazenamento do laboratório grava duas revisões e o recibo da operação em uma transação. Há provas de recuperação se o processo cair durante a gravação ou depois da confirmação no banco e antes da resposta. Ainda faltam consentimento ligado às revisões e à oferta exata, a troca nativa e migração coordenada de todos os leitores e gravadores. Não espelhar o banco em arquivos independentes.
+- **Janice:** a política separa jogadores elegíveis de ajudantes, rejeita resultados divergentes e não emite crédito em caso de derrota ou abandono. O resultado tem de vir do jogo, não do navegador. O módulo não inicia a batalha nem altera o save; ainda faltam 2v2 nativo e registro idempotente por jogador.
+
+Próximo aceite de jogo continua sendo duas máquinas físicas em LAN privada. A execução em loopback não substitui esse teste.
+
+## Save do jogo e retomada automática
+
+São duas coisas diferentes. O **save do jogo** é feito em **Start → Salvar** no FireRed e deve ser sincronizado com a sala. A **retomada automática** guarda um estado do emulador e só deve ser aceita se a ROM, a revisão do save, o mapa, o quadrado e a altura coincidirem. Sem confirmação de sincronização, fechar a aba não garante que o último passo seja recuperado.
+
+Para validar o save em uma sala descartável:
+
+1. Use o mesmo endereço (incluindo porta), o mesmo link da sala e o mesmo perfil do navegador ao reabrir. O nome exibido não prova a identidade; não crie uma nova entrada para testar retorno.
+2. Em área estável, anote a posição A, ande até B, use Start → Salvar e aguarde a confirmação de sincronização. Ande a C sem salvar de novo.
+3. Reabra o mesmo link pelo save do menu, sem escolher a retomada automática. Use Continuar e confira B, não A nem C, além da equipe. Em mapas especiais, siga o destino de retorno definido pelo próprio FireRed, não um quadrado arbitrário.
+4. Repita com a retomada automática em uma sessão separada: valide mapa, X, Y e altura do último checkpoint compatível. Teste também um checkpoint com revisão antiga, que deve ser ignorado mesmo se trouxer coordenadas plausíveis.
+5. Compare o save do outro jogador antes e depois. Abrir em outro perfil ou alternar localhost/IP pode criar outra identidade; isso não mede perda de progresso.
+
+Evidência: `lab/campaign-http-resume.test.mjs` verifica persistência e isolamento de save/checkpoint após novo processo do servidor; `lab/native-resume.test.mjs` verifica o menu nativo e retorno ao ponto persistido. Os testes de frontend cobrem captura de altura, validação exata da posição e mutação de SRAM durante um envio em andamento. Não trate nenhum desses testes como validação da LAN em dois computadores.
+
+## Troca do Cable Club: consentimento e verificação em laboratório
+
+A autorização exige que os dois participantes confirmem a mesma proposta, incluindo sala, ROM, os dois slots escolhidos e as revisões dos saves. Trocar a oferta, gravar um save novo ou remover o Pokémon invalida as confirmações antigas. Recuperar a autorização em memória não substitui guardar o comando antes de iniciar um worker na versão integrada.
+
+A checagem dos exports exige uma geração válida mais recente nos dois saves, os mesmos treinadores, os Pokémon recebidos nos slots autorizados e nenhum Pokémon adicional removido ou duplicado. Os registros dos Pokémon não escolhidos não podem mudar. Para os escolhidos, a regra aceita apenas a amizade redefinida em 70 pelo [FireRed durante a troca](https://github.com/pret/pokefirered/blob/master/src/trade_scene.c#L1003-L1028). O piloto não aceita ovos, correio ou evolução por troca. A prova de gravação usa transação SQLite única, compara as duas revisões anteriores e permite consultar a mesma conclusão sem reaplicar a troca.
+
+Essas funções permanecem fora das rotas ativas. Para integrar com a campanha, ainda é necessário vincular as duas autoridades de sala às revisões do storage, validar outros efeitos nativos do jogo (por exemplo, a Pokédex) e migrar em conjunto os leitores e gravadores existentes do save.
+
+### Prova nativa isolada
+
+`node --test lab/native-trade.test.mjs`, com `POKECOOP_LINK_ASSETS` e `POKECOOP_FIRERED_ROM` configurados: dois jogadores fictícios usam o balcão, o menu e as duas confirmações do próprio jogo. Confirmar só de um lado mantém as duas equipes originais. Depois da segunda confirmação, Jigglypuff entra no primeiro time e Pikachu no segundo, enquanto Rattata e Pidgey permanecem nos respectivos times. O teste espera os dois saves nativos avançarem, grava os dois resultados, reabre o banco, repete a mesma operação sem duplicar e abre novas instâncias de mGBA com as equipes trocadas. Nenhuma ROM ou save pessoal entra no teste.
+
+A próxima etapa é conectar esse fluxo ao convite em uma sala de teste, persistindo a autorização antes de despachar a partida. A prova acima não habilita as trocas nas salas que já estão em uso.
+
+### Convite da sala e recuperação da autorização
+
+A sala de teste usa o WebSocket de mapa e o mesmo gerenciador de convites. O adaptador de troca só existe quando injetado explicitamente pelo teste; o servidor do jogo normal não fornece esse adaptador. O WebSocket confirma que os participantes foram autenticados e que o terceiro jogador não recebe a proposta nem dados internos. A UI anuncia **Autorização registrada**, não **Troca concluída**, após os dois confirmarem e a fila SQLite aceitar a tarefa.
+
+A fila guarda a proposta autorizada sem guardar os arquivos de save. Um processo que reassume a tarefa só pode encerrar a autorização com sua própria reserva ainda válida. Se os saves já foram gravados mas a resposta se perdeu, o novo processo consulta o recibo atômico pelo identificador e pela proposta exata, sem repetir a troca no emulador. Os testes de fila derrubam subprocessos e reabrem o banco; o roteiro nativo reabre a fila antes de despachar, executa o Cable Club em saves fictícios e valida os dois times após continuar o jogo.
+
+Ainda fora das salas normais: integração do worker inteiramente pela rede, armazenamento dos saves canônicos, retomada do convite antes da segunda confirmação, revisão dos efeitos nativos fora da equipe, testes em dois navegadores e autorização para ligar o recurso aos saves atuais.

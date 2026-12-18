@@ -9,26 +9,72 @@
     body{padding:1rem;max-width:35rem;margin:auto}
     h1{font-size:1.5rem}
     canvas{width:100%;max-width:480px;height:auto;image-rendering:pixelated;background:#060a0f;display:block;border:1px solid #7b91aa}
+    .duel-feedback{border-left:.25rem solid #7b91aa;background:#192434;padding:.75rem 1rem;margin-bottom:1rem}
+    .duel-feedback p{margin:0}
+    #status{font-weight:700}
+    #availability:not(:empty){margin-top:.3rem;color:#d0deee}
+    #return-room{display:inline-flex;align-items:center;min-height:44px;color:#c6e3ff;text-underline-offset:.2em}
+    #return-room:focus-visible{outline:2px solid #c6e3ff;outline-offset:3px}
     kbd{background:#273549;border-radius:.2rem;padding:.15rem .3rem}
   </style>
 </head>
 <body>
   <h1>FireRed · Duelo de treino</h1>
-  <p id="status" role="status">Conectando ao duelo…</p>
+  <div class="duel-feedback">
+      <p id="status" role="status">Conectando ao duelo…</p>
+    <p id="availability"></p>
+    <a id="return-room" href="/#room-panel" rel="noreferrer">Voltar à sala</a>
+  </div>
   <canvas id="screen" width="240" height="160" aria-label="Tela do seu jogador"></canvas>
   <p><kbd>Setas</kbd> mover · <kbd>Z</kbd> A · <kbd>X</kbd> B · <kbd>Enter</kbd> Start · <kbd>Shift</kbd> Select</p>
   <p>Pikachu e Jigglypuff de treino. Nada deste duelo entra no seu save da campanha.</p>
   <script>
     const ticket = location.hash.slice(1);
     let socket, retry, stopped = false;
-    const retryUntil = {value:0};
+    const RECONNECT_BUDGET_MS = 45000;
+    let retryUntil = 0;
     const status = document.querySelector('#status');
+    const availability = document.querySelector('#availability');
+    let countdown;
+    let hasPlayed = false;
+    function feedback(title, detail = '') {
+      clearInterval(countdown);
+      countdown = undefined;
+      if (status.textContent !== title) status.textContent = title;
+      availability.textContent = detail;
+    }
+    function stopWithFeedback(title, detail) {
+      stopped = true;
+      clearTimeout(retry);
+      feedback(title, detail);
+    }
+    function showReconnect() {
+      feedback('Conexão perdida. Reconectando…');
+      const update = () => {
+        const seconds = Math.ceil((retryUntil - Date.now()) / 1000);
+        if (seconds <= 0) {
+          stopWithFeedback('Não foi possível reconectar.', 'Volte à sala para pedir um novo convite.');
+          socket?.close();
+          return;
+        }
+        availability.textContent = 'Esta aba tenta reconectar por até ' + seconds + ' s.';
+      };
+      countdown = setInterval(update, 250);
+      update();
+    }
+    const returnRoom = document.querySelector('#return-room');
+    returnRoom.addEventListener('click', event => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      // Normal invitations open a separate tab; the fixed link works when this tab cannot close.
+      window.close();
+    });
     const canvas = document.querySelector('#screen');
     const screen = canvas.getContext('2d');
     const map = new Map([['KeyZ',0],['KeyX',1],['ShiftLeft',2],['Enter',3],['ArrowRight',4],['ArrowLeft',5],['ArrowUp',6],['ArrowDown',7],['KeyW',8],['KeyQ',9]]);
     let seat, mask = 0;
     function connect() {
-      if(!/^[a-f0-9]{48}$/.test(ticket)) { status.textContent = 'Abra seu convite pela sala do PokéCoop.'; return; }
+      if (stopped) return;
+      if(!/^[a-f0-9]{48}$/.test(ticket)) { feedback('Convite inválido.', 'Abra um convite válido pela sala do PokéCoop.'); return; }
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(protocol + '//' + location.host + '/api/duel');
       socket.binaryType = 'arraybuffer';
@@ -38,28 +84,48 @@
         mask=0;
         seat=undefined;
         if(stopped)return;
-        if(code===1008 || code===1000 || (retryUntil.value && Date.now()>retryUntil.value)){
-          status.textContent='Vaga indisponível. Volte à sala para pedir outro convite.';
+        // 4009 is temporary: the server is still waiting for the old socket to close.
+        if (code === 1008 || code === 1000) {
+          stopWithFeedback('Vaga indisponível.', 'O convite pode ter expirado. Volte à sala para pedir um novo convite.');
           return;
         }
-        retryUntil.value ||= Date.now()+29000;
-        status.textContent='Conexão caiu. Tentando reconectar…';
-        retry=window.setTimeout(connect,1200);
+        // The server's 30 s grace period can start after heartbeat eviction (~10 s).
+        retryUntil ||= Date.now() + RECONNECT_BUDGET_MS;
+        if (countdown === undefined) showReconnect();
+        if (!stopped) retry=window.setTimeout(connect,1200);
       });
     }
     function receive({data}) {
+      if (stopped) return;
       if (typeof data === 'string') {
         const event = JSON.parse(data);
         if (event.type === 'state') {
-          retryUntil.value=0;
+          retryUntil = 0;
           seat=event.seat+1;
           if(!event.running)mask=0;
-          status.textContent='Jogador '+seat+ (event.running ? ': duelo iniciado.' : event.waiting==='engine' ? ': preparando o FireRed…' : ': aguardando o outro jogador. O jogo fica pausado.');
+          if (event.running) {
+            hasPlayed = true;
+            feedback('Jogador ' + seat + ': duelo iniciado.');
+          } else if (event.waiting === 'engine') {
+            feedback('Jogador ' + seat + ': preparando o FireRed.', 'Aguarde nesta aba.');
+          } else if (hasPlayed) {
+            feedback('Duelo pausado.', 'O duelo continua quando o outro jogador voltar.');
+          } else {
+            feedback('Aguardando o outro jogador.', 'O duelo começa quando os dois estiverem conectados.');
+          }
         }
         if(event.type==='ended'){
-          stopped=true;
-          clearTimeout(retry);
-          status.textContent=event.reason==='finished'?'Duelo encerrado. Nenhum progresso da campanha foi alterado.':event.reason==='engine_failed'?'Não foi possível preparar o FireRed. Volte à sala.':'Sessão encerrada. Volte à sala para desafiar novamente.';
+          const title = {
+            finished: 'Duelo encerrado.',
+            engine_failed: 'Não foi possível preparar o FireRed.',
+            join_timeout: 'O convite expirou.',
+            reconnect_timeout: 'O prazo para reconectar expirou.',
+            startup_timeout: 'O tempo para preparar o duelo acabou.',
+            match_timeout: 'O tempo do duelo acabou.',
+          }[event.reason] || 'Sessão encerrada.';
+          stopWithFeedback(title, event.reason === 'finished'
+            ? 'Nenhum progresso da campanha foi alterado.'
+            : 'Volte à sala para pedir um novo convite.');
         }
       } else if (data.byteLength === 240 * 160 * 4) {
         screen.putImageData(new ImageData(new Uint8ClampedArray(data), 240, 160), 0, 0);
@@ -67,6 +133,7 @@
     }
     function send() { if (seat && socket?.readyState === WebSocket.OPEN) socket.send(String(mask)); }
     for (const event of ['keydown', 'keyup']) window.addEventListener(event, e => {
+      if (e.target === returnRoom && e.code === 'Enter') return;
       const bit = map.get(e.code);
       if (bit === undefined) return;
       e.preventDefault();
