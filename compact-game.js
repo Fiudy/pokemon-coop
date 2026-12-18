@@ -20,7 +20,7 @@ function compactUrl(location) {
 }
 
 export function attachCompactGame({
-  button, windowButton, status, document = globalThis.document, window = globalThis.window,
+  button, windowButton, status, focusGame, document = globalThis.document, window = globalThis.window,
 }) {
   const compactWindow = new URL(window.location.href).searchParams.get('janela') === 'compacta';
   const root = document.documentElement;
@@ -53,6 +53,7 @@ export function attachCompactGame({
   button.addEventListener('click', () => {
     const enabling = !root.classList.contains('is-compact');
     setCompact(enabling, enabling ? modes.compact : modes.normal);
+    if (gameRunning) focusGame?.();
   });
 
   windowButton.addEventListener('click', () => {

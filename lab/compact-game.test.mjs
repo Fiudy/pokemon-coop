@@ -7,7 +7,7 @@ const control = () => Object.assign(new EventTarget(), {
   setAttribute(key, value) { this.attributes.set(key, value); }
 });
 
-function harness({url = 'http://192.168.0.8:8080/?sala=0123456789abcdef', blocked = false} = {}) {
+function harness({url = 'http://192.168.0.8:8080/?sala=0123456789abcdef', blocked = false, focusGame} = {}) {
   const children = [];
   const calls = [];
   const classes = new Set();
@@ -33,7 +33,7 @@ function harness({url = 'http://192.168.0.8:8080/?sala=0123456789abcdef', blocke
       return child;
     }
   });
-  const api = attachCompactGame({button, windowButton, status, document, window});
+  const api = attachCompactGame({button, windowButton, status, document, window, focusGame});
   return {button, windowButton, status, api, children, calls, window, classes,
     toggle: () => button.dispatchEvent(new Event('click')),
     pop: () => windowButton.dispatchEvent(new Event('click'))};
@@ -119,4 +119,15 @@ test('cannot spawn popup once emulator starts; idle releases only startup owners
   h.pop();
   h.api.markIdle();
   assert.equal(h.api.canStart(), false, 'markIdle cannot bypass live popup guard');
+});
+
+test('switching compact layout during a live game returns keyboard focus to the game', () => {
+  const calls = [];
+  const h = harness({focusGame: () => calls.push('focus')});
+  h.toggle();
+  assert.deepEqual(calls, [], 'idle toggle leaves focus on the control');
+  assert.equal(h.api.markStarting(), true);
+  h.toggle();
+  h.toggle();
+  assert.deepEqual(calls, ['focus', 'focus']);
 });

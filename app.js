@@ -15,6 +15,16 @@ const compact = attachCompactGame({
   button: document.querySelector('#compact-mode'),
   windowButton: document.querySelector('#compact-window'),
   status: document.querySelector('#compact-status'),
+  focusGame() {
+    if (!window.EJS_emulator?.started) return;
+    const arena = game.closest('.screen')?.querySelector('.campaign-duel-surface');
+    const canvas = arena
+      ? (arena.dataset.phase === 'running' ? arena.querySelector('canvas') : null)
+      : game.querySelector('canvas');
+    if (!canvas || game.hidden || (!arena && game.inert)) return;
+    if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = -1;
+    canvas.focus({preventScroll:true});
+  },
 });
 
 // The small window starts its own game only from the idle launcher. The
