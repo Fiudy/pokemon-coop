@@ -6,14 +6,21 @@ export function connectCampaignArena({room, admission, onState, onFrame, onEnd, 
   if (!ticketId(admission?.ticket)) throw new Error('Convite inválido.');
   const url = new URL('/api/duel', location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = new WebSocket(url);
-  socket.binaryType = 'arraybuffer';
   let ended = false;
   function end(reason) {
     if (ended) return;
     ended = true;
     onEnd({reason});
   }
+  let socket;
+  try { socket = new WebSocket(url); }
+  catch {
+    // Some browsers reject the constructor synchronously rather than emit a
+    // close event. Notify after the surface has installed its transport.
+    queueMicrotask(() => end('connection_lost'));
+    return {sendMask(){},close(){ended = true;}};
+  }
+  socket.binaryType = 'arraybuffer';
   socket.addEventListener('open', () => socket.send(JSON.stringify({
     ticket: admission.ticket, room: room.code, secret: room.secret,
   })));
