@@ -1,6 +1,8 @@
-﻿services:
+services:
   web:
     build: .
+    environment:
+      POKECOOP_DEFAULT_ROOM: ${POKECOOP_DEFAULT_ROOM:-}
     ports:
       - "8080:80"
     volumes:

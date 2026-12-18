@@ -5,7 +5,8 @@ const form = document.querySelector('#room-form');
 const session = document.querySelector('#room-session');
 const message = document.querySelector('#room-status');
 const saveButton = document.querySelector('#room-save');
-const roomCode = new URLSearchParams(location.search).get('sala');
+const entry = new URLSearchParams(location.search);
+const roomCode = entry.get('sala');
 const code = /^[a-f0-9]{16}$/.test(roomCode || '') ? roomCode : '';
 const storageKey = room => 'pokecoop-room-' + room;
 const secret = code && localStorage.getItem(storageKey(code));
@@ -22,6 +23,17 @@ async function api(path, options = {}) {
 }
 
 form.elements.code.value = code;
+const firstRoomVisit = Boolean(code && !secret);
+document.querySelector('#room-first-nudge').hidden = !firstRoomVisit;
+if (firstRoomVisit || entry.get('lobby') === '1') {
+  document.querySelector('#room-panel').open = true;
+}
+if (firstRoomVisit) {
+  document.querySelector('#room-code-field').hidden = true;
+  document.querySelector('#room-create').hidden = true;
+  document.querySelector('#room-switch').hidden = false;
+  document.querySelector('#room-join').textContent = 'Entrar nesta sala';
+}
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const name = form.elements.name.value.trim();
@@ -29,7 +41,7 @@ form.addEventListener('submit', async event => {
   const buttons = form.querySelectorAll('button');
   buttons.forEach(button => { button.disabled = true; });
   try {
-    const room = event.submitter?.value === 'create'
+    const room = firstRoomVisit ? code : event.submitter?.value === 'create'
       ? (await (await api('/api/rooms', { method: 'POST' })).json()).code
       : form.elements.code.value.trim().toLowerCase();
     if (!/^[a-f0-9]{16}$/.test(room)) throw new Error('Informe o código do convite.');
@@ -39,7 +51,10 @@ form.addEventListener('submit', async event => {
       });
       localStorage.setItem(storageKey(room), (await response.json()).secret);
     }
-    location.search = '?sala=' + room;
+    const next = new URLSearchParams({sala:room});
+    if (entry.get('janela') === 'compacta') next.set('janela','compacta');
+    if (entry.get('rom') === 'manual') next.set('rom','manual');
+    location.search = '?' + next.toString();
   } catch (error) {
     message.textContent = error.message;
     buttons.forEach(button => { button.disabled = false; });
@@ -62,7 +77,7 @@ if (secret) {
   const heartbeat = async () => {
     try {
       const response = await api('/api/rooms/' + code + '/presence', { method: 'POST' });
-      players.textContent = 'Online: ' + (await response.json()).players.join(', ');
+      players.textContent = 'No lobby: ' + (await response.json()).players.join(', ');
     } catch {
       players.textContent = 'Conexão com a sala indisponível.';
     }
@@ -172,6 +187,3 @@ export async function prepareRoomSave(rom) {
     }
   };
 }
-
-
-
