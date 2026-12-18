@@ -10,6 +10,7 @@ cd "$work/pokefirered-speedchoice-master"
 sed -i '1i#include <stdexcept>' tools/preproc/asm_file.cpp tools/preproc/c_file.cpp
 if [ "${COOP_NATIVE:-0}" = 1 ]; then
     python3 /usr/local/share/speedchoice/story-patch.py
+    python3 /usr/local/share/speedchoice/journey-patch.py
     cp /usr/local/share/speedchoice/coop.h include/coop.h
     cp /usr/local/share/speedchoice/coop.c src/coop.inc
     printf '\n#include "coop.inc"\n' >> src/overworld.c
