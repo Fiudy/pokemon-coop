@@ -122,7 +122,7 @@ export async function prepareRoomSave(rom) {
         pending = true;
         saveButton.disabled = true;
         try {
-          const save = manager.getSaveFile();
+          const save = manager.getSaveFile()?.slice();
           if (!save) {
             if (manual) message.textContent = 'Salve pelo menu do jogo antes de enviar.';
             return;
@@ -138,7 +138,7 @@ export async function prepareRoomSave(rom) {
             method: 'PUT', headers: { 'If-Match': revision }, body: save
           });
           revision = (await result.json()).revision;
-          baseline = save.slice();
+          baseline = save;
           message.textContent = 'Save individual enviado para a sala.';
         } catch (error) {
           message.textContent = error.message;

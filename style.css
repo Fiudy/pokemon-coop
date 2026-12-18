@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   color-scheme: dark;
   font-family: system-ui, sans-serif;
   background: #121519;
@@ -89,6 +89,34 @@ button:disabled {
 }
 #room-session a {
   color: #a9cbff;
+}
+.room-progress {
+  margin-block: 0.75rem;
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+.room-progress p {
+  margin: 0;
+  line-height: 1.5;
+}
+.room-progress-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+.room-progress button,
+.room-progress-actions a {
+  min-height: 44px;
+}
+.room-progress-actions a {
+  display: inline-flex;
+  align-items: center;
+}
+.room-progress :focus-visible {
+  outline: 2px solid #a9cbff;
+  outline-offset: 3px;
 }
 #room-status:empty {
   display: none;

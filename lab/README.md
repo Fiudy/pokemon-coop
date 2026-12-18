@@ -116,3 +116,17 @@ Todos os itens abaixo usam dados sintéticos e ficam fora das rotas ativas do jo
 - **Janice:** a política separa jogadores elegíveis de ajudantes, rejeita resultados divergentes e não emite crédito em caso de derrota ou abandono. O resultado tem de vir do jogo, não do navegador. O módulo não inicia a batalha nem altera o save; ainda faltam 2v2 nativo e registro idempotente por jogador.
 
 Próximo aceite de jogo continua sendo duas máquinas físicas em LAN privada. A execução em loopback não substitui esse teste.
+
+## Save do jogo e retomada automática
+
+São duas coisas diferentes. O **save do jogo** é feito em **Start → Salvar** no FireRed e deve ser sincronizado com a sala. A **retomada automática** guarda um estado do emulador e só deve ser aceita se a ROM, a revisão do save, o mapa, o quadrado e a altura coincidirem. Sem confirmação de sincronização, fechar a aba não garante que o último passo seja recuperado.
+
+Para validar o save em uma sala descartável:
+
+1. Use o mesmo endereço (incluindo porta), o mesmo link da sala e o mesmo perfil do navegador ao reabrir. O nome exibido não prova a identidade; não crie uma nova entrada para testar retorno.
+2. Em área estável, anote a posição A, ande até B, use Start → Salvar e aguarde a confirmação de sincronização. Ande a C sem salvar de novo.
+3. Reabra o mesmo link pelo save do menu, sem escolher a retomada automática. Use Continuar e confira B, não A nem C, além da equipe. Em mapas especiais, siga o destino de retorno definido pelo próprio FireRed, não um quadrado arbitrário.
+4. Repita com a retomada automática em uma sessão separada: valide mapa, X, Y e altura do último checkpoint compatível. Teste também um checkpoint com revisão antiga, que deve ser ignorado mesmo se trouxer coordenadas plausíveis.
+5. Compare o save do outro jogador antes e depois. Abrir em outro perfil ou alternar localhost/IP pode criar outra identidade; isso não mede perda de progresso.
+
+Evidência: `lab/campaign-http-resume.test.mjs` verifica persistência e isolamento de save/checkpoint após novo processo do servidor; `lab/native-resume.test.mjs` verifica o menu nativo e retorno ao ponto persistido. Os testes de frontend cobrem captura de altura, validação exata da posição e mutação de SRAM durante um envio em andamento. Não trate nenhum desses testes como validação da LAN em dois computadores.

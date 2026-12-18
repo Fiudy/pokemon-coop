@@ -23,10 +23,16 @@
       <div id="room-session" data-checkpoint-ms="15000" hidden>
         <strong id="room-code"></strong>
         <button id="room-copy" type="button">Copiar convite</button>
-        <button id="room-save" type="button" disabled>Enviar save à sala</button>
-        <a href="/">Sair da sala</a>
-        <button id="checkpoint-reset" type="button" hidden>Reiniciar do último Save do Menu</button>
-        <p id="checkpoint-status" role="status"></p>
+        <div class="room-progress" role="group" aria-labelledby="room-progress-title">
+          <strong id="room-progress-title">Progresso</strong>
+          <p id="room-save-help">No jogo, pressione Start → Salvar. Depois, sincronize o save e aguarde a confirmação da sala. Sair não garante o envio automático.</p>
+          <div class="room-progress-actions">
+            <button id="room-save" type="button" aria-describedby="room-save-help" disabled>Sincronizar save do jogo</button>
+            <a href="/" aria-describedby="room-save-help">Sair da sala</a>
+          </div>
+          <button id="checkpoint-reset" type="button" hidden>Descartar retomada automática e abrir o save do jogo</button>
+          <p id="checkpoint-status" role="status"></p>
+        </div>
         <p id="room-players"></p><p id="map-status" role="status"></p>
       </div>
       <p id="room-status" role="status"></p>

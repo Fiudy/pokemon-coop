@@ -1,4 +1,4 @@
-﻿import { checkpointFormat, inspectCheckpoint } from './checkpoint-format.js';
+import { checkpointFormat, inspectCheckpoint } from './checkpoint-format.js';
 
 const status = () => document.querySelector('#checkpoint-status');
 
@@ -117,7 +117,8 @@ export async function prepareCheckpoint(room, rom, save) {
           const current = readPosition();
           if (current.active && current.mapGroup === selected.meta.mapGroup &&
               current.mapNum === selected.meta.mapNum &&
-              Math.abs(current.x - selected.meta.x) + Math.abs(current.y - selected.meta.y) <= 1) {
+              current.x === selected.meta.x && current.y === selected.meta.y &&
+              current.elevation === selected.meta.elevation) {
             status().textContent = 'Sessão retomada do checkpoint.';
             return;
           }
