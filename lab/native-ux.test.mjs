@@ -33,3 +33,14 @@ test('only server-derived or recognized interaction statuses become feedback',()
  assert.equal(inviteFeedbackCode({type:'interaction_invite',status:'campaign_preparing'}),6);
  assert.equal(inviteFeedbackCode({type:'party_update',status:'pending'}),0);
 });
+
+test('a campaign duel sender gets nonblocking field feedback; recipients and terminal ROM feedback are unchanged',()=>{
+ const sender={type:'interaction_invite',mode:'duel',nativeCampaign:true,status:'pending',incoming:false};
+ assert.equal(inviteFeedbackCode(sender),0);
+ assert.equal(inviteFeedbackCode({...sender,incoming:true}),0);
+ assert.equal(inviteFeedbackCode({...sender,nativeCampaign:false}),1);
+ assert.equal(inviteFeedbackCode({...sender,mode:'npc-duo'}),1);
+ assert.equal(inviteFeedbackCode({...sender,status:'declined'}),2);
+ assert.equal(inviteFeedbackCode({...sender,status:'expired'}),3);
+ assert.equal(inviteFeedbackCode({...sender,status:'campaign_preparing'}),6);
+});

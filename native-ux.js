@@ -24,7 +24,13 @@ export function writeNativeUx(view,names,incoming,feedback) {
 export function inviteFeedbackCode(event) {
   if(event.type==='interaction_error')return 4;
   if(event.type!=='interaction_invite')return 0;
-  if(event.status==='pending')return event.incoming===false?1:0;
+  if(event.status==='pending'){
+    // The campaign duel can pause at any time after the other player accepts.
+    // A ROM MSGBOX_DEFAULT would freeze the sent acknowledgment and block
+    // movement after return. Let the nonblocking game-screen notice handle it.
+    if(event.nativeCampaign===true&&event.mode==='duel')return 0;
+    return event.incoming===false?1:0;
+  }
   if(event.status==='declined')return 2;
   if(event.status==='expired')return 3;
   if(['unavailable','invalid_pair','duel_unavailable','duel_busy','trade_unavailable'].includes(event.status))return 4;
