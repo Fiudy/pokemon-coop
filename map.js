@@ -193,6 +193,15 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
     (words[index - serializedOffset] >>> 8) !== 0x010000;
 
   return {
+    selectLiveAddress() {
+      if (address !== undefined || candidates.length === 0) return;
+      // Capture before getState(): serialization may mirror the live heartbeat
+      // into heap buffers that masquerade as a second mailbox.
+      const words = new Uint32Array(manager.Module.HEAPU8.buffer);
+      const live = candidates.filter(([index, heartbeat]) =>
+        matches(words, index) && words[index + 3] !== heartbeat);
+      if (live.length === 1) address = live[0][0];
+    },
     observe(local) {
       if (!local?.active || address !== undefined) return;
       const words = new Uint32Array(manager.Module.HEAPU8.buffer);
@@ -219,13 +228,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
       const heap = manager.Module.HEAPU8;
       const words = new Uint32Array(heap.buffer);
       if (address !== undefined && !matches(words, address)) address = undefined;
-      if (address === undefined) {
-        // A CPU-updated heartbeat distinguishes live EWRAM from serialized copies.
-        const live = candidates.filter(([index, heartbeat]) =>
-          matches(words, index) && words[index + 3] !== heartbeat);
-        if (live.length !== 1) return;
-        address = live[0][0];
-      }
+      if (address === undefined) return;
 
       const offset = address * 4;
       if (offset + mailboxBytes > heap.byteLength) return;
@@ -524,6 +527,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       const now = performance.now();
       for (const [id, peer] of peers) if (now - peer.seen > 3500) peers.delete(id);
       const partyDue = Boolean(partyPanel && now - lastPartyAt >= 200);
+      native?.selectLiveAddress();
       const bytes = manager.getState();
       const previousLocal = local;
       local = readMapState(bytes, rom, partyDue);

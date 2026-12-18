@@ -159,3 +159,31 @@ test('Town Map keeps its verified origin through the Bag without exposing old re
   assert.equal(mailbox.getUint8(312),0xff);
   assert.equal(sample(),null);
 });
+
+test('binds only native RAM before serialization mirrors the heartbeat into a cache',t=>{
+ const {connect,tick,sample}=mapHarness(t);
+ const bytes=fieldSnapshot(3,townMapNativeRom);
+ const HEAPU8=new Uint8Array(1024);
+ const live=new DataView(HEAPU8.buffer,0,316), mirror=new DataView(HEAPU8.buffer,512,316);
+ for(const view of [live,mirror]){
+   view.setUint32(0,0x434f4f50,true);
+   view.setUint32(16,0x4557524d,true);
+   view.setUint32(164,0x31585550,true);
+   view.setUint32(288,0x3150414d,true);
+ }
+ const teammate={playerId:'0123456700000000',nickname:'Peer',mapGroup:0,mapNum:0,
+   x:1,y:1,elevation:3,facing:1,gender:0,regionSection:0x5a,movementState:'idle',seq:1};
+ const manager={Module:{HEAPU8},getState(){
+   mirror.setUint32(12,live.getUint32(12,true),true);
+   return bytes;
+ }};
+ connect(townMapNativeRom,manager,[teammate]);
+ tick(100);
+ live.setUint32(12,1,true);
+ tick(100);
+ assert.equal(live.getUint8(20),1,'write reaches the verified native mailbox');
+ assert.equal(live.getUint8(292),0x5a);
+ assert.equal(mirror.getUint8(20),0,'never writes into the serialization mirror');
+ assert.equal(mirror.getUint8(292),0);
+ assert.equal(sample().state.active,true);
+});
