@@ -366,7 +366,7 @@ export function startMap(manager, room, rom, checkpoint) {
         else if (incomingInvite?.id === event.id) incomingInvite = undefined;
         invitations.receive(event);
       }
-      if (event.type === "interaction_error" || event.type === "trade_state") invitations.receive(event);
+      if (event.type === "interaction_error" || event.type === "trade_state" || event.type === "trade_job_status") invitations.receive(event);
       if (event.type === "journey_event") partyPanel?.event(event);
       if (event.type === "story_state_update") {
         const sharedDex = storyState && !storyState.sharedFlags.pokedex && event.state.sharedFlags.pokedex;
@@ -517,7 +517,3 @@ export function startMap(manager, room, rom, checkpoint) {
     { once: true },
   );
 }
-
-
-
-

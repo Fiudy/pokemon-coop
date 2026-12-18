@@ -7,6 +7,12 @@ const key = value => typeof value === 'string' && value.length >= 1 && value.len
   value.isWellFormed() && !value.includes('\0');
 const revision = value => Number.isSafeInteger(value) && value >= 1;
 const time = value => Number.isSafeInteger(value) && value >= 0;
+const failureReasons = Object.freeze([
+  'save_changed','invalid_input','invalid_output','operation_conflict','worker_failed',
+]);
+const failureColumn = 'failure_reason TEXT CHECK (failure_reason IS NULL OR ' +
+  '(receipt_json IS NULL AND failure_reason IN (' + failureReasons.map(reason => "'" + reason + "'").join(',') + ')))';
+const hasLiveLease = (row, now) => row.lease_until !== null && row.lease_until > now;
 const exactFields = (obj,fields) => obj && typeof obj === 'object' && Object.keys(obj).length === fields.length &&
   fields.every(field => Object.hasOwn(obj,field));
 const freezeGrant = grant => Object.freeze({ ...grant, changes:Object.freeze(grant.changes.map(Object.freeze)) });
@@ -51,6 +57,7 @@ export class TradeJobQueue {
   #insert;
   #lease;
   #done;
+  #failed;
   constructor(path,{ now = Date.now } = {}) {
     if (typeof path !== 'string' || !path || path === ':memory:' || typeof now !== 'function') {
       throw new TypeError('Expected a persistent trade queue path and clock');
@@ -62,7 +69,8 @@ export class TradeJobQueue {
       if (this.#db.prepare('PRAGMA journal_mode = WAL').get().journal_mode !== 'wal') {
         throw new Error('Persistent WAL unavailable');
       }
-      this.#db.exec(`
+      this.#write(() => {
+        this.#db.exec(`
         CREATE TABLE IF NOT EXISTS pokecoop_trade_jobs (
           seq INTEGER PRIMARY KEY,
           id TEXT UNIQUE NOT NULL,
@@ -70,18 +78,27 @@ export class TradeJobQueue {
           claim_token TEXT,
           lease_until INTEGER,
           receipt_json TEXT,
+          ${failureColumn},
           CHECK ((claim_token IS NULL) = (lease_until IS NULL))
         ) STRICT;
-      `);
-      this.#get = this.#db.prepare('SELECT id, grant_json, claim_token, lease_until, receipt_json FROM pokecoop_trade_jobs WHERE id = ?');
+        `);
+        const columns = this.#db.prepare('PRAGMA table_info(pokecoop_trade_jobs)').all();
+        if (!columns.some(column => column.name === 'failure_reason')) {
+          this.#db.exec('ALTER TABLE pokecoop_trade_jobs ADD COLUMN ' + failureColumn);
+        }
+      });
+      this.#get = this.#db.prepare('SELECT id, grant_json, claim_token, lease_until, receipt_json, failure_reason FROM pokecoop_trade_jobs WHERE id = ?');
       this.#getNext = this.#db.prepare(`
-        SELECT id, grant_json, claim_token, lease_until, receipt_json
+        SELECT id, grant_json, claim_token, lease_until, receipt_json, failure_reason
           FROM pokecoop_trade_jobs
-         WHERE receipt_json IS NULL AND (lease_until IS NULL OR lease_until <= ?)
+         WHERE receipt_json IS NULL AND failure_reason IS NULL AND (lease_until IS NULL OR lease_until <= ?)
          ORDER BY seq LIMIT 1`);
       this.#insert = this.#db.prepare('INSERT INTO pokecoop_trade_jobs(id, grant_json) VALUES (?,?)');
       this.#lease = this.#db.prepare('UPDATE pokecoop_trade_jobs SET claim_token = ?, lease_until = ? WHERE id = ?');
       this.#done = this.#db.prepare('UPDATE pokecoop_trade_jobs SET receipt_json = ? WHERE id = ?');
+      this.#failed = this.#db.prepare(
+        'UPDATE pokecoop_trade_jobs SET failure_reason = ?, claim_token = NULL, lease_until = NULL WHERE id = ?'
+      );
     } catch (error) {
       this.close();
       throw error;
@@ -146,7 +163,8 @@ export class TradeJobQueue {
       const row = this.#get.get(operationId);
       if (!row) return {status:'missing'};
       if (row.receipt_json !== null) return {status:'completed',receipt:JSON.parse(row.receipt_json)};
-      if (row.lease_until !== null && row.lease_until > now) return {status:'busy',leaseUntil:row.lease_until};
+      if (row.failure_reason !== null) return {status:'failed',reason:row.failure_reason};
+      if (hasLiveLease(row, now)) return {status:'busy',leaseUntil:row.lease_until};
       return this.#reserve(row,leaseUntil);
     });
   }
@@ -159,6 +177,47 @@ export class TradeJobQueue {
     });
   }
 
+  // Internal authorization lookup only; it intentionally never returns the claim token.
+  get(operationId,{ now = this.#clock() } = {}) {
+    if (!id(operationId) || !time(now)) throw new TypeError('Invalid job lookup');
+    if (!this.#db) throw new Error('Trade job queue is closed');
+    const row = this.#get.get(operationId);
+    if (!row) return {status:'missing'};
+    const grant = freezeGrant(JSON.parse(row.grant_json));
+    if (row.receipt_json !== null) return {status:'completed',grant,receipt:JSON.parse(row.receipt_json)};
+    if (row.failure_reason !== null) return {status:'failed',grant,reason:row.failure_reason};
+    if (hasLiveLease(row, now)) return {status:'claimed',grant,leaseUntil:row.lease_until};
+    return {status:'queued',grant};
+  }
+
+  renew(operationId,claimToken,{ now = this.#clock(), leaseMs } = {}) {
+    if (!id(operationId) || !hex(claimToken,48)) throw new TypeError('Invalid job renewal');
+    const requestedUntil = this.#timing(now,leaseMs);
+    return this.#write(() => {
+      const row = this.#get.get(operationId);
+      if (!row) return {status:'missing'};
+      if (row.claim_token !== claimToken || !hasLiveLease(row,now) ||
+          row.receipt_json !== null || row.failure_reason !== null) return {status:'lease_lost'};
+      const leaseUntil = Math.max(requestedUntil,row.lease_until);
+      this.#lease.run(claimToken,leaseUntil,operationId);
+      return {status:'renewed',leaseUntil};
+    });
+  }
+
+  fail(operationId,claimToken,reason,{ now = this.#clock() } = {}) {
+    if (!id(operationId) || !hex(claimToken,48) || !time(now) || !failureReasons.includes(reason)) {
+      throw new TypeError('Invalid job failure');
+    }
+    return this.#write(() => {
+      const row = this.#get.get(operationId);
+      if (!row) return {status:'missing'};
+      if (row.claim_token !== claimToken || !hasLiveLease(row,now) ||
+          row.receipt_json !== null || row.failure_reason !== null) return {status:'lease_lost'};
+      this.#failed.run(reason,operationId);
+      return {status:'failed',reason};
+    });
+  }
+
   complete(operationId,claimToken,receipt,{ now = this.#clock() } = {}) {
     if (!id(operationId) || !hex(claimToken,48) || !time(now)) throw new TypeError('Invalid job completion');
     const normalized = canonicalReceipt(receipt);
@@ -166,11 +225,11 @@ export class TradeJobQueue {
     return this.#write(() => {
       const row = this.#get.get(operationId);
       if (!row) return {status:'missing'};
-      if (row.claim_token !== claimToken) return {status:'lease_lost'};
+      if (row.claim_token !== claimToken || row.failure_reason !== null) return {status:'lease_lost'};
       if (row.receipt_json !== null) {
         return row.receipt_json === raw ? {status:'replayed',receipt:normalized} : {status:'conflict'};
       }
-      if (row.lease_until <= now) return {status:'lease_lost'};
+      if (!hasLiveLease(row,now)) return {status:'lease_lost'};
       const { changes } = JSON.parse(row.grant_json);
       if (changes.some((change,seat) => normalized.revisions[seat] !== change.saveRevision + 1)) {
         return {status:'conflict'};

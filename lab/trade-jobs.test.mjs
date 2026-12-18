@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { TradeJobQueue } from './trade-jobs.mjs';
 
 function authorized() {
@@ -131,4 +132,95 @@ test('a restarted worker can find pending or expired jobs without keeping proces
   assert.equal(worker.claimNext({now:129,leaseMs:30}).grant.id,newer.id);
   assert.deepEqual(worker.claimNext({now:129,leaseMs:30}),{status:'empty'});
   assert.equal(worker.claimNext({now:130,leaseMs:30}).grant.id,older.id);
+}));
+
+test('only the current worker can renew a live lease, and renewal never shortens it', () => inDb(({ open }) => {
+  const owner = open(), other = open();
+  const grant = authorized();
+  owner.enqueue(grant);
+  const {claimToken} = owner.claim(grant.id,options);
+  const unknown = claimToken === 'a'.repeat(48) ? 'b'.repeat(48) : 'a'.repeat(48);
+  assert.deepEqual(other.renew(grant.id,unknown,{now:110,leaseMs:50}),{status:'lease_lost'});
+  assert.deepEqual(owner.renew(grant.id,claimToken,{now:110,leaseMs:1}),{status:'renewed',leaseUntil:130});
+  assert.deepEqual(owner.renew(grant.id,claimToken,{now:115,leaseMs:50}),{status:'renewed',leaseUntil:165});
+  assert.deepEqual(other.claim(grant.id,{now:150,leaseMs:30}),{status:'busy',leaseUntil:165});
+  assert.deepEqual(owner.renew(grant.id,claimToken,{now:165,leaseMs:50}),{status:'lease_lost'});
+  assert.deepEqual(owner.renew('missing',claimToken,{now:165,leaseMs:50}),{status:'missing'});
+}));
+
+test('terminal failure is durable, skips future workers, and cannot overwrite success', () => inDb(({ open }) => {
+  const owner = open();
+  const grant = authorized();
+  owner.enqueue(grant);
+  const {claimToken} = owner.claim(grant.id,options);
+  const unknown = claimToken === 'a'.repeat(48) ? 'b'.repeat(48) : 'a'.repeat(48);
+  assert.throws(()=>owner.fail(grant.id,claimToken,'unexpected',{now:101}), /Invalid job failure/);
+  assert.deepEqual(owner.fail(grant.id,unknown,'save_changed',{now:101}),{status:'lease_lost'});
+  assert.deepEqual(owner.fail('missing',claimToken,'save_changed',{now:101}),{status:'missing'});
+  assert.deepEqual(owner.fail(grant.id,claimToken,'save_changed',{now:101}),{status:'failed',reason:'save_changed'});
+  assert.deepEqual(owner.complete(grant.id,claimToken,{revisions:[3,5]},{now:102}),{status:'lease_lost'});
+  owner.close();
+  const fresh = open();
+  assert.deepEqual(fresh.claim(grant.id,{now:150,leaseMs:30}),{status:'failed',reason:'save_changed'});
+  assert.deepEqual(fresh.claimNext({now:150,leaseMs:30}),{status:'empty'});
+  const later = {...authorized(), id:'job-2'};
+  fresh.enqueue(later);
+  const next = fresh.claimNext({now:150,leaseMs:30});
+  assert.equal(next.grant.id,later.id);
+  assert.deepEqual(fresh.fail(later.id,next.claimToken,'invalid_output',{now:180}),{status:'lease_lost'});
+  const reclaimed = fresh.claim(later.id,{now:180,leaseMs:30});
+  assert.equal(fresh.complete(later.id,reclaimed.claimToken,{revisions:[3,5]},{now:181}).status,'completed');
+  assert.deepEqual(fresh.fail(later.id,reclaimed.claimToken,'invalid_output',{now:182}),{status:'lease_lost'});
+}));
+
+test('trusted lookup reports state and grant but never returns the worker token', () => inDb(({ open }) => {
+  const queue = open();
+  const grant = authorized();
+  assert.deepEqual(queue.get(grant.id,{now:100}),{status:'missing'});
+  queue.enqueue(grant);
+  assert.deepEqual(queue.get(grant.id,{now:100}),{status:'queued',grant});
+  const a = queue.claim(grant.id,options);
+  const live = queue.get(grant.id,{now:129});
+  assert.deepEqual(live,{status:'claimed',grant,leaseUntil:130});
+  assert.equal(Object.isFrozen(live.grant.changes[0]),true);
+  assert.deepEqual(queue.get(grant.id,{now:130}),{status:'queued',grant});
+  assert.deepEqual(queue.fail(grant.id,a.claimToken,'invalid_input',{now:129}),{status:'failed',reason:'invalid_input'});
+  assert.deepEqual(queue.get(grant.id,{now:130}),{status:'failed',grant,reason:'invalid_input'});
+  const later = {...authorized(), id:'job-2'};
+  queue.enqueue(later);
+  const b = queue.claim(later.id,options);
+  const receipt = {revisions:[3,5]};
+  queue.complete(later.id,b.claimToken,receipt,{now:101});
+  assert.deepEqual(queue.get(later.id,{now:102}),{status:'completed',grant:later,receipt});
+}));
+
+test('opening a pre-failure schema preserves completed and pending jobs during migration', () => inDb(({ open,dbPath }) => {
+  const previous = new DatabaseSync(dbPath);
+  const grant = authorized();
+  const pending = {...authorized(),id:'job-2'};
+  const receipt = {revisions:[3,5]};
+  try {
+    previous.exec(`
+      CREATE TABLE pokecoop_trade_jobs (
+        seq INTEGER PRIMARY KEY,
+        id TEXT UNIQUE NOT NULL,
+        grant_json TEXT NOT NULL,
+        claim_token TEXT,
+        lease_until INTEGER,
+        receipt_json TEXT,
+        CHECK ((claim_token IS NULL) = (lease_until IS NULL))
+      ) STRICT;
+    `);
+    const insert = previous.prepare('INSERT INTO pokecoop_trade_jobs(id,grant_json,receipt_json) VALUES (?,?,?)');
+    insert.run(grant.id,JSON.stringify(grant),JSON.stringify(receipt));
+    insert.run(pending.id,JSON.stringify(pending),null);
+  } finally { previous.close(); }
+  const queue = open();
+  assert.deepEqual(queue.get(grant.id,options),{status:'completed',grant,receipt});
+  const claimed = queue.claimNext(options);
+  assert.equal(claimed.grant.id,pending.id);
+  assert.deepEqual(queue.fail(pending.id,claimed.claimToken,'operation_conflict',{now:101}),
+    {status:'failed',reason:'operation_conflict'});
+  queue.close();
+  assert.deepEqual(open().claim(pending.id,options),{status:'failed',reason:'operation_conflict'});
 }));
