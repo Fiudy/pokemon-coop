@@ -44,9 +44,19 @@ const previewSymbols = Object.freeze({
   paletteFade: 0x02037c50,
   startMenuTask: 0x0806fd34,
 });
+export const journeyNativeRom = '09016e2b0bd917065c3325b0fa84677ab514e1af9e14eb2fd5c6c687ef37850b';
+const journeySymbols = Object.freeze({
+  ...previewSymbols,
+  whiteoutHealTask: 0x0808008c,
+  whiteoutHealScript: 0x081aa164,
+  fieldPoisonScript: 0x081aa1ca,
+  menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x08079544, 0x080797cc]),
+  startMenuTask: 0x0806fe20,
+});
 const nativeProfiles = new Map([
   [nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})],
   [previewNativeRom, Object.freeze({symbols:previewSymbols,mailboxBytes:288})],
+  [journeyNativeRom, Object.freeze({symbols:journeySymbols,mailboxBytes:288})],
 ]);
 export function nativeProfileFor(rom) { return nativeProfiles.get(rom); }
 export function isNativeRom(rom) { return nativeProfiles.has(rom); }

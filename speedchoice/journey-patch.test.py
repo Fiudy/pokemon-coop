@@ -1,0 +1,49 @@
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location("journey", pathlib.Path(__file__).with_name("journey-patch.py"))
+journey = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(journey)
+
+
+class JourneyTests(unittest.TestCase):
+    def test_center_changes_greeting_not_healing_prompt_or_effect(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "nurse.inc"
+            path.write_text("EventScript_PkmnCenterNurse::\n\tmessage Text_WelcomeWantToHealPkmn\n\twaitmessage\n"
+                            "\tmultichoice 19, 8, MULTICHOICE_YES_NO, FALSE\n\tspecial HealPlayerParty\n")
+            journey.patch_center(path)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("specialvar VAR_RESULT, CoopHasNearbyPartner", text)
+            self.assertIn("message Text_WelcomeWantToHealPkmn", text)
+            self.assertEqual(text.count("multichoice 19, 8"), 1)
+            self.assertEqual(text.count("special HealPlayerParty"), 1)
+            self.assertIn('call CoopNurseGreeting\n\twaitmessage', text)
+
+    def test_gym_adds_acknowledgment_before_original_challenge_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "gym.inc"
+            path.write_text("TestLeader:: @ 1234\n\tfamechecker TEST\n\ttrainerbattle_single TEST, Intro, Defeat\n"
+                            "\tsetflag BADGE\n\tend\n", encoding="utf-8")
+            journey.patch_gym(path, "TestLeader", "TEST_HAS_BADGE", "TestPair",
+                              [r"Vi que chegaram juntos.\p", "A batalha vale para um de cada vez.$"])
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("TestLeader:: @ 1234\n\tcall_if_unset TEST_HAS_BADGE, TestPair\n\tfamechecker TEST", text)
+            self.assertEqual(text.count("trainerbattle_single TEST, Intro, Defeat"), 1)
+            self.assertEqual(text.count("setflag BADGE"), 1)
+            self.assertIn("lock\n\tfaceplayer\n\tmsgbox TestPairText\n\trelease\n\treturn", text)
+
+    def test_missing_or_duplicate_hooks_fail_closed(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "nurse.inc"
+            for source in ["", "\tmessage Text_WelcomeWantToHealPkmn\n"*2]:
+                path.write_text(source)
+                with self.assertRaises(ValueError):
+                    journey.patch_center(path)
+                self.assertEqual(path.read_text(), source)
+
+
+if __name__ == '__main__':
+    unittest.main()

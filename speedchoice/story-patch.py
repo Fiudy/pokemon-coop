@@ -116,9 +116,6 @@ def replace_block(path, label, lines):
     assert count == 1, label
     file.write_text(result, encoding='utf-8')
 
-replace_block('data/maps/PalletTown_ProfessorOaksLab/text.inc',
-    'PalletTown_ProfessorOaksLab_Text_OakThreeMonsChooseOne',
-    [r'OAK: Welcome, TRAINERS!\p', r'Three partners are waiting.\p', r'Choose one each, and begin\n', r'your journey together!$'])
 replace_block('data/maps/PalletTown/text.inc', 'PalletTown_Text_OakGrassUnsafeNeedMon',
     [r'OAK: Careful, TRAINERS!\p', r'Wild POKéMON live in tall grass.\p', r'You all need your own partners.\p', r'Come with me, everyone!$'])
 replace_block('data/maps/Route1/text.inc', 'Route1_Text_CanJumpFromLedges',

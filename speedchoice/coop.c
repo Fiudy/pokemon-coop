@@ -126,6 +126,34 @@ u16 CoopDuelFeedbackKind(void)
     return sFeedbackKind;
 }
 
+u16 CoopHasNearbyPartner(void)
+{
+    u8 i;
+    u32 version = gCoopMailbox.version;
+    const struct ObjectEvent *player;
+    if (!version || (version & 1) || gCoopMailbox.heartbeat - sLastUpdate > 45 ||
+        gPlayerAvatar.objectEventId >= OBJECT_EVENTS_COUNT)
+        return FALSE;
+    player = &gObjectEvents[gPlayerAvatar.objectEventId];
+    if (!player->active || !player->isPlayer)
+        return FALSE;
+    for (i = 0; i < COOP_MAX_REMOTE_PLAYERS; i++)
+    {
+        const volatile struct CoopRemotePlayer *peer = &gCoopMailbox.players[i];
+        s32 dx, dy;
+        if (!peer->active || !peer->playerHash || peer->flags ||
+            peer->mapGroup != gSaveBlock1Ptr->location.mapGroup ||
+            peer->mapNum != gSaveBlock1Ptr->location.mapNum ||
+            peer->elevation != player->currentElevation)
+            continue;
+        dx = (s32)player->currentCoords.x - peer->x;
+        dy = (s32)player->currentCoords.y - peer->y;
+        if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= 4)
+            return gCoopMailbox.version == version;
+    }
+    return FALSE;
+}
+
 u16 CoopInviteTrainerPartner(void)
 {
     u8 i;
