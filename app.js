@@ -1,4 +1,5 @@
 import { nativeRom } from './native-profile.js';
+import { attachEmulatorPip } from './emulator-pip.js';
 import { prepareCheckpoint } from './checkpoint.js';
 import { readMapState, startMap } from './map.js';
 import { joinedRoom, mapRoom, prepareRoomSave } from './rooms.js';
@@ -9,8 +10,18 @@ const loadButton = form.querySelector('button');
 const changeButton = document.querySelector('#change-rom');
 const game = document.querySelector('#game');
 const status = document.querySelector('#status');
+const pipControls = document.querySelector('#emulator-pip-controls');
+const pip = attachEmulatorPip({
+  button: document.querySelector('#emulator-pip-toggle'),
+  status: document.querySelector('#emulator-pip-status'),
+  getCanvas() {
+    const source = window.EJS_emulator?.canvas;
+    return source && game.contains(source) ? source : game.querySelector('canvas');
+  },
+});
 
 changeButton.addEventListener('click', () => {
+  pip.destroy();
   const url = new URL(location.href);
   if (joinedRoom) url.searchParams.set('rom', 'manual');
   location.assign(url.href);
@@ -68,6 +79,8 @@ async function loadRom(rom, automatic) {
         status.textContent = automatic ? 'ROM Coop carregada. Iniciando…' : 'Use o botão do emulador para iniciar o jogo.';
       },
       async EJS_onGameStart() {
+        pipControls.hidden = false;
+        pip.refresh();
         status.textContent = joinedRoom ? 'Em jogo na sala.' : 'Em jogo. Os saves ficam neste navegador.';
         try {
           const manager = window.EJS_emulator.gameManager;
