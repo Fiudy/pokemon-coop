@@ -53,10 +53,17 @@ const journeySymbols = Object.freeze({
   menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x08079544, 0x080797cc]),
   startMenuTask: 0x0806fe20,
 });
+export const expeditionNativeRom = 'f9d0f2d2a085b7df68313215e94c0c4d3bafb4aff1ded849d25d4bdebb1693c5';
+const expeditionSymbols = Object.freeze({
+  ...journeySymbols,
+  whiteoutHealScript: 0x081aa240,
+  fieldPoisonScript: 0x081aa2a6,
+});
 const nativeProfiles = new Map([
   [nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})],
   [previewNativeRom, Object.freeze({symbols:previewSymbols,mailboxBytes:288})],
   [journeyNativeRom, Object.freeze({symbols:journeySymbols,mailboxBytes:288})],
+  [expeditionNativeRom, Object.freeze({symbols:expeditionSymbols,mailboxBytes:288})],
 ]);
 export function nativeProfileFor(rom) { return nativeProfiles.get(rom); }
 export function isNativeRom(rom) { return nativeProfiles.has(rom); }
