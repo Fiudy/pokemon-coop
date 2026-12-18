@@ -22,7 +22,7 @@ test('checkpoint tracks native elevation immediately while room presence smooths
   const node = {
     querySelector(selector) { return selector === '#game canvas' ? null : node; },
     querySelectorAll() { return []; },
-    append() {}, after() {}, close() {}, replaceChildren() {}, removeAttribute() {},
+    append() {}, after() {}, close() {}, replaceChildren() {}, removeAttribute() {}, setAttribute() {},
   };
   class Socket {
     static OPEN = 1;
@@ -32,7 +32,7 @@ test('checkpoint tracks native elevation immediately while room presence smooths
     close() {}
   }
   const globals = {
-    document: { querySelector: () => node, createElement: () => ({ replaceChildren() {}, removeAttribute() {} }) },
+    document: { querySelector: () => node, createElement: () => ({ replaceChildren() {}, removeAttribute() {}, setAttribute() {} }) },
     window: { addEventListener() {} },
     location: { href: 'http://localhost/', protocol: 'http:' },
     performance: { now: () => now },

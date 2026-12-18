@@ -58,8 +58,11 @@ export async function checkpointRoute({ req, res, folder, id, rom, body, hash, r
     }
     const { mapGroup, mapNum, x, y, elevation, source, saveRevision } = meta;
     if (saveRevision !== await currentSaveRevision()) return reply(res, 412, { error: 'O save da sala mudou.' });
+    const capture = typeof meta.captureSession === 'string' && /^[a-f0-9]{32}$/.test(meta.captureSession) &&
+      Number.isSafeInteger(meta.captureSequence) && meta.captureSequence > 0
+      ? { captureSession: meta.captureSession, captureSequence: meta.captureSequence } : {};
     const header = { format: checkpointFormat, mapGroup, mapNum, x, y, elevation, source,
-      saveRevision, updatedAt: Date.now(), digest: hash(bytes) };
+      saveRevision, updatedAt: Date.now(), digest: hash(bytes), ...capture };
     const data = Buffer.concat([Buffer.from(JSON.stringify(header) + '\n'), bytes]);
     await writeFile(path + '.tmp', data);
     await rename(path + '.tmp', path);
