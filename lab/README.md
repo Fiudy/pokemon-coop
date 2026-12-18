@@ -138,3 +138,9 @@ A autorização exige que os dois participantes confirmem a mesma proposta, incl
 A checagem dos exports exige uma geração válida mais recente nos dois saves, os mesmos treinadores, os Pokémon recebidos nos slots autorizados e nenhum Pokémon adicional removido ou duplicado. Os registros dos Pokémon não escolhidos não podem mudar. Para os escolhidos, a regra aceita apenas a amizade redefinida em 70 pelo [FireRed durante a troca](https://github.com/pret/pokefirered/blob/master/src/trade_scene.c#L1003-L1028). O piloto não aceita ovos, correio ou evolução por troca. A prova de gravação usa transação SQLite única, compara as duas revisões anteriores e permite consultar a mesma conclusão sem reaplicar a troca.
 
 Essas funções permanecem fora das rotas ativas. Para integrar com a campanha, ainda é necessário vincular as duas autoridades de sala às revisões do storage, validar outros efeitos nativos do jogo (por exemplo, a Pokédex) e migrar em conjunto os leitores e gravadores existentes do save.
+
+### Prova nativa isolada
+
+`node --test lab/native-trade.test.mjs`, com `POKECOOP_LINK_ASSETS` e `POKECOOP_FIRERED_ROM` configurados: dois jogadores fictícios usam o balcão, o menu e as duas confirmações do próprio jogo. Confirmar só de um lado mantém as duas equipes originais. Depois da segunda confirmação, Jigglypuff entra no primeiro time e Pikachu no segundo, enquanto Rattata e Pidgey permanecem nos respectivos times. O teste espera os dois saves nativos avançarem, grava os dois resultados, reabre o banco, repete a mesma operação sem duplicar e abre novas instâncias de mGBA com as equipes trocadas. Nenhuma ROM ou save pessoal entra no teste.
+
+A próxima etapa é conectar esse fluxo ao convite em uma sala de teste, persistindo a autorização antes de despachar a partida. A prova acima não habilita as trocas nas salas que já estão em uso.
