@@ -2,11 +2,16 @@
 #define COOP_MAP_TAG 0x7C10
 #define COOP_MAP_SNAPSHOT_TTL 180
 
-static const u32 sCoopMapDotTiles[16] = {
-    0x00000000, 0x00011000, 0x00122100, 0x01233210,
-    0x01233210, 0x00122100, 0x00011000, 0x00000000,
-    0x00000000, 0x00044000, 0x00400400, 0x04000040,
-    0x04000040, 0x00400400, 0x00044000, 0x00000000
+static const u32 sCoopMapDotTiles[24] = {
+    // Trainer: cap brim, lit face and shoulders.
+    0x00111100, 0x01222210, 0x11111111, 0x01333310,
+    0x00133100, 0x00111100, 0x01222210, 0x11111111,
+    // Distant teammate: amber, open-centered wayfinding pin.
+    0x00011000, 0x01444410, 0x14400441, 0x14000041,
+    0x01400410, 0x00144100, 0x00014000, 0x00010000,
+    // Nearby teammates: two outlined trainer busts side-by-side.
+    0x01100110, 0x13211321, 0x13311331, 0x01100110,
+    0x11111111, 0x12211221, 0x12311231, 0x01100110
 };
 static const u16 sCoopMapDotPalette[16] = {
     0, RGB(2, 7, 10), RGB(6, 23, 25), RGB(5, 31, 31), RGB(31, 22, 3)
@@ -24,7 +29,13 @@ static const union AnimCmd sCoopMapRingAnim[] = {
     ANIMCMD_FRAME(1, 1),
     ANIMCMD_END
 };
-static const union AnimCmd *const sCoopMapDotAnims[] = { sCoopMapDotAnim, sCoopMapRingAnim };
+static const union AnimCmd sCoopMapNearbyAnim[] = {
+    ANIMCMD_FRAME(2, 1),
+    ANIMCMD_END
+};
+static const union AnimCmd *const sCoopMapDotAnims[] = {
+    sCoopMapDotAnim, sCoopMapRingAnim, sCoopMapNearbyAnim
+};
 static const struct SpriteTemplate sCoopMapDotTemplate = {
     .tileTag = COOP_MAP_TAG,
     .paletteTag = COOP_MAP_TAG,
@@ -129,7 +140,7 @@ static void CoopDrawTownMap(const u8 *sections, u8 distance)
     x = 8 * GetPlayerIconX() + 36;
     y = 8 * GetPlayerIconY() + 36;
     if (distance & 1)
-        CoopPlaceTownMapDot(x >= 14 ? x - 10 : x + 10, y, 0);
+        CoopPlaceTownMapDot(x >= 14 ? x - 10 : x + 10, y, 2);
     if (distance & 2)
         CoopPlaceTownMapDot(x < DISPLAY_WIDTH - 14 ? x + 10 : x - 10, y, 1);
 }
@@ -177,4 +188,3 @@ static void CoopUpdateTownMap(void)
     if (sCoopMapAge >= COOP_MAP_SNAPSHOT_TTL)
         CoopFreeTownMap();
 }
-
