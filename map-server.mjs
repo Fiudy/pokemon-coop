@@ -50,7 +50,7 @@ function parseState(data) {
   return { mapGroup, mapNum, x, y, elevation, facing, movementState, gender, inBattle, busy };
 }
 
-export function attachMapSocket(server, authenticate, story, {reserveDuel,openTradeSession} = {}) {
+export function attachMapSocket(server, authenticate, story, {reserveDuel,openTradeSession,getTradeStatus} = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const rooms = new Map();
   const feeds = new Map();
@@ -113,6 +113,12 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
           return;
         }
         if (room.get(member.id) !== member) return;
+        // Only the explicitly injected lab adapter provides durable trade status.
+        if (data?.type === 'trade_status_get' && getTradeStatus && member.rom === nativeRom) {
+          const job=getTradeStatus({operationId:data.id,room:member.code,playerId:member.id});
+          send(ws,{type:'trade_job_status',job});
+          return;
+        }
         if (invitations.handle(room, member, data)) return;
         if (member.rom === nativeRom && data?.type === 'starter_claim') {
           const { starter } = data;

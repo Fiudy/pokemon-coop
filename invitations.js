@@ -20,6 +20,19 @@ export function showInvitations(send) {
   let me;
   let active;
   let trade;
+  let queuedTrade;
+  let queuedTimer;
+  function checkTrade(){
+    if(queuedTrade)send({type:'trade_status_get',id:queuedTrade});
+  }
+  function watchTrade(id){
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(id ?? ''))return;
+    queuedTrade=id;
+    if(queuedTimer)clearInterval(queuedTimer);
+    checkTrade();
+    queuedTimer=setInterval(checkTrade,2500);
+    queuedTimer.unref?.();
+  }
   const dialog = document.querySelector('#trade-dialog');
   const team = dialog.querySelector('#trade-team');
   const offer = dialog.querySelector('#trade-offer');
@@ -65,6 +78,7 @@ export function showInvitations(send) {
       duelLink.removeAttribute('href');
       panel.hidden = !id;
       for (const player of party) players.set(player.playerId, player.nickname);
+      checkTrade();
       renderPlayers();
     },
     update(player) {
@@ -76,6 +90,23 @@ export function showInvitations(send) {
       renderPlayers();
     },
     receive(event) {
+      if(event.type==='trade_job_status'){
+        const job=event.job;
+        if(!queuedTrade || job?.id!==queuedTrade)return;
+        const states={
+          pending:'Autorização registrada. Aguardando a troca.',
+          running:'Executando a troca de Pokémon.',
+          completed:'Troca concluída. Reabra o jogo para carregar o save atualizado.',
+          failed:'A troca não foi confirmada. Confira seu save antes de tentar novamente.',
+        };
+        if(Object.hasOwn(states,job.status))status.textContent=states[job.status];
+        if(job.status==='completed'||job.status==='failed'){
+          clearInterval(queuedTimer);
+          queuedTimer=undefined;
+          queuedTrade=undefined;
+        }
+        return;
+      }
       if (event.type === 'trade_state') {
         trade = event;
         const selected = event.own?.slot ?? team.value;
@@ -131,7 +162,8 @@ export function showInvitations(send) {
           cancelled: 'Convite cancelado.',
           disconnected: 'O outro jogador se desconectou.',
         }[event.status];
-        if (event.status === 'duel_ready' && /^\/duel#[a-f0-9]{48}$/.test(event.duelUrl || '')) {
+        if(event.status==='trade_queued')watchTrade(event.id);
+        if (event.status === 'duel_ready' &&/^\/duel#[a-f0-9]{48}$/.test(event.duelUrl || '')) {
           duelLink.href = event.duelUrl;
           duelLink.hidden = false;
         }

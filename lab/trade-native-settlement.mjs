@@ -19,6 +19,10 @@ function recordIdentity(mon) {
   if (!species) fail('Native party has an empty species');
   return { primary: pid + ':' + ot, species, held };
 }
+export function previewTradeRecord(mon) {
+  return {species:recordIdentity(mon).species,level:mon[84]};
+}
+
 const sameMon = (a,b) => a.primary === b.primary && a.species === b.species && a.held === b.held;
 const newer = (a,b) => ((a-b)|0) > 0;
 function validReceivedRecord(prior, received) {
