@@ -49,7 +49,12 @@ test('fixed room opens without invitation and still allows joining', async()=>{
     assert.equal(response.headers.get('cache-control'),'no-store');
     assert.equal((await request('/')).headers.get('location'),'/?sala='+fixed);
     assert.deepEqual(await readdir(data),[fixed]);
-    assert.equal((await request('/?sala='+fixed)).status,200);
+    const fixedHome=await request('/?sala='+fixed);
+    assert.equal(fixedHome.status,200);
+    assert.match(await fixedHome.text(),/data-auto-rom="yes"/);
+    assert.match(await (await request('/?sala='+fixed+'&rom=manual')).text(),/data-auto-rom="no"/);
+    assert.match(await (await request('/?sala='+fixed+'&inicio=manual')).text(),/data-auto-rom="no"/);
+    assert.equal((await request('/?inicio=manual')).headers.get('location'),'/?sala='+fixed+'&inicio=manual');
     const joined = await request('/api/rooms/'+fixed+'/join',{
       method:'POST',body:JSON.stringify({name:'Test player'}),
     });
@@ -60,7 +65,9 @@ test('fixed room opens without invitation and still allows joining', async()=>{
 
 test('explicit invite, lobby escape and other paths are unaffected',async()=>{
   await withServer(fixed,async(request)=>{
-    assert.equal((await request('/?sala='+alternate)).status,200);
+    const invite=await request('/?sala='+alternate);
+    assert.equal(invite.status,200);
+    assert.match(await invite.text(),/data-auto-rom="no"/);
     assert.equal((await request('/?lobby=1')).status,200);
     assert.equal((await request('/style.css')).status,200);
     const created = await request('/api/rooms',{method:'POST'});

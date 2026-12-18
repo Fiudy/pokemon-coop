@@ -260,7 +260,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   const status = document.querySelector("#map-status");
   if (rom !== speedchoice && rom !== nativeRom) {
     status.textContent =
-      "Presença no mapa disponível para a build Speedchoice validada pelos símbolos.";
+      "Esta ROM não sincroniza os avatares. Para jogar junto, salve no jogo e abra a ROM Coop pela sala em vez de selecionar um arquivo.";
     return;
   }
   const screen = document.querySelector(".screen");

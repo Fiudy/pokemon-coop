@@ -99,6 +99,7 @@ const server = createServer(async (req, res) => {
         url.searchParams.get("lobby") !== "1" && !validRoomCode(url.searchParams.get("sala"))) {
       const params = new URLSearchParams({ sala: defaultRoom });
       if (url.searchParams.get("rom") === "manual") params.set("rom", "manual");
+      if (url.searchParams.get("inicio") === "manual") params.set("inicio", "manual");
       if (url.searchParams.get("janela") === "compacta") params.set("janela", "compacta");
       res.writeHead(302, { Location: "/?" + params.toString(), "Cache-Control": "no-store" });
       return res.end();
@@ -143,6 +144,13 @@ const server = createServer(async (req, res) => {
     }
     const asset = assets.get(url.pathname);
     if (req.method === "GET" && asset) {
+      if (url.pathname === "/") {
+        const auto = defaultRoom && url.searchParams.get("sala") === defaultRoom &&
+          url.searchParams.get("lobby") !== "1" && url.searchParams.get("inicio") !== "manual" &&
+          url.searchParams.get("rom") !== "manual";
+        res.writeHead(200, {"Content-Type":asset.type+"; charset=utf-8","Cache-Control":"no-store"});
+        return res.end(auto ? asset.data.toString("utf8").replace('data-auto-rom="no"','data-auto-rom="yes"') : asset.data);
+      }
       res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8" });
       return res.end(asset.data);
     }

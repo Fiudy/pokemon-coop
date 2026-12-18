@@ -37,13 +37,13 @@ form.addEventListener('submit', async (event) => {
   await loadRom(romInput.files[0], false);
 });
 
-async function loadRom(rom, automatic) {
+async function loadRom(rom, automatic, reserved = false) {
   if (!rom || !/\.gba$/i.test(rom.name) || rom.size < 192 || rom.size > 32 * 1024 * 1024) {
     status.textContent = 'Selecione um arquivo .gba válido de até 32 MiB.';
     return;
   }
 
-  if (!compact.markStarting()) return;
+  if (!reserved && !compact.markStarting()) return;
 
   if(roomStart)roomStart.hidden=true;
   loadButton.disabled = true;
@@ -120,8 +120,8 @@ async function loadRom(rom, automatic) {
 
 
 async function loadDefaultRom() {
-  if(!compact.canStart() || roomStart?.disabled)return;
-  if(roomStart)roomStart.disabled=true;
+  if (!mapRoom || roomStart?.disabled || !compact.markStarting()) return;
+  if (roomStart) roomStart.disabled = true;
   status.textContent = 'Baixando ROM Coop da sala…';
   form.hidden = true;
   try {
@@ -129,22 +129,28 @@ async function loadDefaultRom() {
       headers: { Authorization: 'Bearer ' + mapRoom.secret }
     });
     if (!response.ok) throw new Error('ROM Coop indisponível. Selecione um arquivo .gba.');
-    await loadRom(new File([await response.blob()], 'pokefirered-speedchoice-coop.gba'), true);
+    await loadRom(new File([await response.blob()], 'pokefirered-speedchoice-coop.gba'), true, true);
   } catch (error) {
     status.textContent = error.message;
   } finally {
     if (game.hidden) {
+      compact.markIdle();
       form.hidden=false;
       if(roomStart){roomStart.disabled=false;roomStart.hidden=false;}
     }
   }
 }
 
-const entryOptions=new URLSearchParams(location.search);
-if(joinedRoom && entryOptions.get('rom')!=='manual'){
-  if(roomStart){
-    roomStart.hidden=false;
-    roomStart.addEventListener('click',loadDefaultRom);
+const entryOptions = new URLSearchParams(location.search);
+const manualRom = entryOptions.get('rom') === 'manual';
+const compactWindow = entryOptions.get('janela') === 'compacta';
+const fixedRoom = document.documentElement.dataset.autoRom === 'yes';
+const manualStart = entryOptions.get('inicio') === 'manual';
+if (fixedRoom && !manualRom) form.hidden = true;
+if (joinedRoom && !manualRom) {
+  if (roomStart) {
+    roomStart.hidden = false;
+    roomStart.addEventListener('click', loadDefaultRom);
   }
-  if(entryOptions.get('janela')==='compacta')loadDefaultRom();
+  if (compactWindow || (fixedRoom && !manualStart)) void loadDefaultRom();
 }
