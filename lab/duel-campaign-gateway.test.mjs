@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { attachDuelPilot } from './duel-gateway.mjs';
+import { decodeDuelFrame, frameSize, pixelProtocol } from '../duel-pixels.js';
 
 const room='a'.repeat(16);
 const ids=['c'.repeat(64),'d'.repeat(64)];
@@ -20,8 +21,8 @@ async function isolated(options,run) {
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const base='127.0.0.1:'+server.address().port;
-  async function open() {
-    const ws=new WebSocket('ws://'+base+'/api/duel',{origin:'http://'+base});
+  async function open(protocol) {
+    const ws=new WebSocket('ws://'+base+'/api/duel',protocol ? [protocol] : [],{origin:'http://'+base});
     clients.push(ws);
     await once(ws,'open');
     return ws;
@@ -133,5 +134,40 @@ test('a late credential lookup cannot take a seat after its connection closed', 
     cancel();
     assert.deepEqual(decode(await ended),{type:'ended',reason:'cancelled'});
     assert.equal((await endedClose)[0],1000);
+  });
+});
+
+test('pixel stream opts in per peer and legacy raw frames still work', {timeout:5000}, async()=>{
+  let fake;
+  const idFor=(r,key)=>r===room ? {id:ids[keys.indexOf(key)]} : null;
+  await isolated({authenticateCampaign:idFor,spawn(){
+    fake=new EventEmitter();
+    fake.postMessage=()=>{};
+    fake.terminate=()=>{};
+    return fake;
+  }},async(gateway,open)=>{
+    const {paths}=gateway.reserveCampaign({room,players:ids,scratchSaves:scratchSaves()});
+    const modern=await open(pixelProtocol), legacy=await open();
+    assert.equal(modern.protocol,pixelProtocol);
+    assert.equal(legacy.protocol,'');
+    let state=once(modern,'message');
+    modern.send(claim(ticket(paths[0]),keys[0]));
+    await state;
+    const seated=once(legacy,'message');
+    legacy.send(claim(ticket(paths[1]),keys[1]));
+    await seated;
+    const future=[once(modern,'message'),once(legacy,'message')];
+    fake.emit('message',{type:'ready'});
+    await Promise.all(future);
+    const raw=Buffer.alloc(frameSize);
+    raw[0]=82;
+    const received=[once(modern,'message'),once(legacy,'message')];
+    fake.emit('message',{type:'frame',seat:0,buffer:raw});
+    fake.emit('message',{type:'frame',seat:1,buffer:raw});
+    const [[packed,bin0],[plain,bin1]]=await Promise.all(received);
+    assert.equal(bin0,true);assert.equal(bin1,true);
+    assert.ok(packed.byteLength<raw.byteLength/10);
+    assert.deepEqual(Buffer.from(decodeDuelFrame(packed)),raw);
+    assert.deepEqual(plain,raw);
   });
 });

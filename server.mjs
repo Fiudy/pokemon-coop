@@ -25,6 +25,7 @@ const assets = new Map(
       ["/app.js", "app.js", "text/javascript"],
       ["/compact-game.js", "compact-game.js", "text/javascript"],
       ["/campaign-duel-client.js", "campaign-duel-client.js", "text/javascript"],
+      ["/duel-pixels.js", "duel-pixels.js", "text/javascript"],
       ["/campaign-duel-pause.js", "campaign-duel-pause.js", "text/javascript"],
       ["/campaign-duel-surface.js", "campaign-duel-surface.js", "text/javascript"],
       ["/native-profile.js", "native-profile.js", "text/javascript"],

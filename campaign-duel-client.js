@@ -1,3 +1,5 @@
+import { decodeDuelFrame, pixelProtocol } from './duel-pixels.js';
+
 const invitationId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
 const ticketId = value => typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
 const revisionId = value => typeof value === 'string' && /^"[a-f0-9]{64}"$/.test(value);
@@ -13,7 +15,7 @@ export function connectCampaignArena({room, admission, onState, onFrame, onEnd, 
     onEnd({reason});
   }
   let socket;
-  try { socket = new WebSocket(url); }
+  try { socket = new WebSocket(url, pixelProtocol); }
   catch {
     // Some browsers reject the constructor synchronously rather than emit a
     // close event. Notify after the surface has installed its transport.
@@ -27,7 +29,8 @@ export function connectCampaignArena({room, admission, onState, onFrame, onEnd, 
   socket.addEventListener('message', ({data}) => {
     if (ended) return;
     if (data instanceof ArrayBuffer) {
-      if (data.byteLength === 240 * 160 * 4) onFrame(data);
+      const frame=decodeDuelFrame(data);
+      if (frame) onFrame(frame);
       return;
     }
     let event;
