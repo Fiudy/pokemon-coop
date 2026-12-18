@@ -1,6 +1,27 @@
 
 export const UX_V1_MAGIC=0x31585550;
 export const UX_V1_BYTES=288;
+export const TOWN_MAP_MAGIC=0x3150414d;
+export const TOWN_MAP_BYTES=300;
+export const isKantoMapSection=section=>Number.isInteger(section)&&section>=0x58&&section<=0x8e;
+
+export function hasNativeTownMap(view) {
+  return view instanceof DataView && view.byteLength===TOWN_MAP_BYTES &&
+    view.getUint32(288,true)===TOWN_MAP_MAGIC;
+}
+
+export function writeNativeTownMap(view,peers) {
+  if(!hasNativeTownMap(view))return false;
+  const sections=new Set();
+  for(const peer of peers) {
+    if(peer.inBattle || !isKantoMapSection(peer.regionSection))continue;
+    sections.add(peer.regionSection);
+    if(sections.size===8)break;
+  }
+  const markers=[...sections];
+  for(let i=0;i<8;i++)view.setUint8(292+i,markers[i]??0xff);
+  return true;
+}
 
 function writeName(view,offset,value) {
   const ascii=typeof value==='string'
@@ -10,7 +31,7 @@ function writeName(view,offset,value) {
 }
 
 export function writeNativeUx(view,names,incoming,feedback) {
-  if(!(view instanceof DataView) || view.byteLength!==UX_V1_BYTES ||
+  if(!(view instanceof DataView) || (view.byteLength!==UX_V1_BYTES && !hasNativeTownMap(view)) ||
       view.getUint32(164,true)!==UX_V1_MAGIC)return false;
   for(let i=0;i<8;i++)writeName(view,168+13*i,names[i]);
   writeName(view,272,incoming?.nickname);

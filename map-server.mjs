@@ -1,5 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { starters } from './story-server.mjs';
+import { isKantoMapSection } from './native-ux.js';
 import { nativeRom, isNativeRom } from './native-profile.js';
 import { createInvitations } from './invitations.mjs';
 
@@ -47,7 +48,9 @@ function parseState(data) {
   if (![mapGroup, mapNum, elevation, facing, gender].every(byte) ||
       ![x, y].every(coordinate) || !modes.has(movementState) ||
       typeof inBattle !== 'boolean' || typeof busy !== 'boolean') return null;
-  return { mapGroup, mapNum, x, y, elevation, facing, movementState, gender, inBattle, busy };
+  const regionSection = data.regionSection;
+  return { mapGroup, mapNum, x, y, elevation, facing, movementState, gender, inBattle, busy,
+    ...(isKantoMapSection(regionSection) ? {regionSection} : {}) };
 }
 
 export function attachMapSocket(server, authenticate, story, {reserveDuel,openTradeSession,getTradeStatus,validateNativeInteraction,prepareCampaignDuel} = {}) {
