@@ -20,6 +20,7 @@ export const nativeSymbols = {
   party: 0x02024284,
   partyCount: 0x02024029,
   paletteFade: 0x02037bcc,
+  questLogState: 0x0203af0e,
   tasks: 0x03005090,
   startMenuTask: 0x0806faf4,
   battleMons: 0x02023be4,
@@ -42,6 +43,7 @@ const previewSymbols = Object.freeze({
   menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x08079458, 0x080796e0]),
   mapHeader: 0x02036f94,
   paletteFade: 0x02037c50,
+  questLogState: 0x0203af92,
   startMenuTask: 0x0806fd34,
 });
 export const journeyNativeRom = '09016e2b0bd917065c3325b0fa84677ab514e1af9e14eb2fd5c6c687ef37850b';

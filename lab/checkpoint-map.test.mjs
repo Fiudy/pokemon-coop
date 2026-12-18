@@ -1,22 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { speedchoice, startMap } from '../map.js';
+import { readMapState, speedchoice, startMap } from '../map.js';
+import { nativeProfileFor, nativeRom, previewNativeRom, journeyNativeRom } from '../native-profile.js';
 
-function fieldSnapshot(elevation) {
+function fieldSnapshot(elevation, rom, questState = 0, questAddress) {
+  const profile = nativeProfileFor(rom)?.symbols ?? { main: 0x030030f0, saveBlock1: 0x03005008,
+    overworld: 0x080565b4, objects: 0x02036e38, sprites: 0x0202063c };
   const bytes = new Uint8Array(0x61000);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, 0x01000000, true);
-  view.setUint32(0x19000 + 0x30f0 + 4, 0x080565b4, true);
-  view.setUint32(0x19000 + 0x5008, 0x02001000, true);
-  const object = 0x21000 + 0x36e38;
+  view.setUint32(0x19000 + profile.main - 0x03000000 + 4, profile.overworld, true);
+  view.setUint32(0x19000 + profile.saveBlock1 - 0x03000000, 0x02001000, true);
+  const object = 0x21000 + profile.objects - 0x02000000;
   view.setUint8(object, 1);
   view.setUint8(object + 2, 1);
   view.setUint8(object + 0x0b, elevation);
-  view.setUint8(0x21000 + 0x2063c + 0x3e, 1);
+  view.setUint8(0x21000 + profile.sprites - 0x02000000 + 0x3e, 1);
+  if (questAddress) view.setUint8(0x21000 + questAddress - 0x02000000, questState);
   return bytes;
 }
 
-test('checkpoint tracks native elevation immediately while room presence smooths a transition', t => {
+function mapHarness(t) {
   let tick, readCheckpoint, socket, now = 1000;
   const messages = [];
   const node = {
@@ -48,23 +52,70 @@ test('checkpoint tracks native elevation immediately while room presence smooths
       : delete globalThis[key]);
   }
 
+  return { messages, connect(rom, manager, players = []) {
+    startMap(manager, { code: 'TEST' }, rom, { start(read) { readCheckpoint = read; } });
+    socket.onmessage({ data: JSON.stringify({ type: 'snapshot', playerId: 'p1', players }) });
+  }, tick(elapsed = 1000) { tick(); now += elapsed; }, sample: () => readCheckpoint() };
+}
+
+test('checkpoint tracks native elevation immediately while room presence smooths a transition', t => {
+  const { messages, connect, tick, sample } = mapHarness(t);
   let bytes = fieldSnapshot(2);
-  startMap({ getState: () => bytes }, { code: 'TEST' }, speedchoice, {
-    start(read) { readCheckpoint = read; },
-  });
-  socket.onmessage({ data: JSON.stringify({ type: 'snapshot', playerId: 'p1', players: [] }) });
+  connect(speedchoice, { getState: () => bytes });
 
   tick();
-  assert.equal(readCheckpoint().state.elevation, 2);
+  assert.equal(sample().state.elevation, 2);
 
-  now += 1000;
   bytes = fieldSnapshot(3);
   tick();
   assert.equal(messages.at(-1).elevation, 2, 'first changed sample is smoothed for presence');
-  assert.equal(readCheckpoint().bytes, bytes, 'checkpoint uses the unmodified emulator snapshot');
-  assert.equal(readCheckpoint().state.elevation, 3, 'metadata describes the same unsmoothed snapshot');
+  assert.equal(sample().bytes, bytes, 'checkpoint uses the unmodified emulator snapshot');
+  assert.equal(sample().state.elevation, 3, 'metadata describes the same unsmoothed snapshot');
 
-  now += 1000;
   tick();
   assert.equal(messages.at(-1).elevation, 3, 'second sample confirms the current floor');
+});
+
+
+test('native recap playback is never read as live field on any registered profile', () => {
+  for (const [rom, address] of [[nativeRom, 0x0203af0e], [previewNativeRom, 0x0203af92], [journeyNativeRom, 0x0203af92]]) {
+    for (const normal of [0,1]) assert.equal(readMapState(fieldSnapshot(2,rom,normal,address),rom,true).active,true);
+    for (const playback of [2,3]) {
+      assert.deepEqual(readMapState(fieldSnapshot(2,rom,playback,address),rom,true),
+        { active:false, inBattle:false, recap:true });
+    }
+  }
+  assert.equal(readMapState(fieldSnapshot(2,speedchoice,2,0x0203af0e),speedchoice,true).active,true);
+});
+
+test('starting recap clears presence and native peers once, skips checkpoints, then republishes live tile', t => {
+  const { messages, connect, tick, sample } = mapHarness(t);
+  let bytes = fieldSnapshot(2,nativeRom);
+  const HEAPU8 = new Uint8Array(256);
+  const mailbox = new DataView(HEAPU8.buffer);
+  mailbox.setUint32(0,0x434f4f50,true);
+  mailbox.setUint32(16,0x4557524d,true);
+  const peer = { playerId:'0123456700000000', nickname:'Partner', mapGroup:0, mapNum:0, x:3, y:3,
+    elevation:2, facing:1, gender:1, movementState:'idle', seq:1 };
+  connect(nativeRom,{getState:()=>bytes,Module:{HEAPU8}},[peer]);
+  tick();
+  mailbox.setUint32(12,1,true);
+  tick();
+  assert.equal(mailbox.getUint8(20),1);
+  assert.equal(sample().state.active,true);
+  const before = messages.length;
+  const storyBytes = HEAPU8.slice(148,154);
+  bytes = fieldSnapshot(2,nativeRom,2,0x0203af0e);
+  tick();
+  assert.deepEqual(messages.slice(before).map(m=>m.type),['player_hidden']);
+  assert.equal(mailbox.getUint8(20),0);
+  assert.deepEqual(HEAPU8.slice(148,154),storyBytes);
+  assert.equal(sample(),null);
+  bytes = fieldSnapshot(2,nativeRom,3,0x0203af0e);
+  tick();
+  assert.deepEqual(messages.slice(before).map(m=>m.type),['player_hidden']);
+  bytes = fieldSnapshot(2,nativeRom,1,0x0203af0e);
+  tick();
+  assert.equal(messages.at(-1).type,'player_state');
+  assert.equal(sample().state.active,true);
 });
