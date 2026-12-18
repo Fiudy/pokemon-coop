@@ -19,7 +19,7 @@ function harness({auto, joined=true, search='', success=true}) {
   let grant;
   let locked=false;
   const ctx={
-    File, URL, URLSearchParams, Uint8Array, joinedRoom:joined, nativeRom:'0'.repeat(64),
+    File, URL, URLSearchParams, Uint8Array, joinedRoom:joined, isNativeRom: id => id === '0'.repeat(64),
     mapRoom:joined ? {code:'0123456789abcdef',secret:'synthetic'} : null,
     location:{search}, window:{setTimeout:()=>0,clearTimeout:()=>{}},
     crypto:{subtle:{digest:async()=>new Uint8Array(32)}},

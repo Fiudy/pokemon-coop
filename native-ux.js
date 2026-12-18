@@ -1,0 +1,35 @@
+
+export const UX_V1_MAGIC=0x31585550;
+export const UX_V1_BYTES=288;
+
+function writeName(view,offset,value) {
+  const ascii=typeof value==='string'
+    ? value.slice(0,64).normalize('NFKD').replace(/[^A-Za-z0-9 _-]/g,'').trim().slice(0,12)
+    : '';
+  for(let i=0;i<13;i++)view.setUint8(offset+i,i<ascii.length?ascii.charCodeAt(i):0);
+}
+
+export function writeNativeUx(view,names,incoming,feedback) {
+  if(!(view instanceof DataView) || view.byteLength!==UX_V1_BYTES ||
+      view.getUint32(164,true)!==UX_V1_MAGIC)return false;
+  for(let i=0;i<8;i++)writeName(view,168+13*i,names[i]);
+  writeName(view,272,incoming?.nickname);
+  const valid=Number.isInteger(feedback?.sequence)&&feedback.sequence>=1&&feedback.sequence<=255&&
+    Number.isInteger(feedback?.code)&&feedback.code>=1&&feedback.code<=6;
+  view.setUint8(285,valid?feedback.sequence:0);
+  view.setUint8(286,valid?feedback.code:0);
+  return true;
+}
+
+export function inviteFeedbackCode(event) {
+  if(event.type==='interaction_error')return 4;
+  if(event.type!=='interaction_invite')return 0;
+  if(event.status==='pending')return event.incoming===false?1:0;
+  if(event.status==='declined')return 2;
+  if(event.status==='expired')return 3;
+  if(['unavailable','invalid_pair','duel_unavailable','duel_busy','trade_unavailable'].includes(event.status))return 4;
+  if(['cancelled','disconnected'].includes(event.status))return 5;
+  if(['campaign_preparing','accepted'].includes(event.status))return 6;
+  return 0;
+}
+

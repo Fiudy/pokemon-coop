@@ -1,4 +1,4 @@
-import { nativeRom } from './native-profile.js';
+import { isNativeRom } from './native-profile.js';
 import { speedchoice } from './map.js';
 
 const form = document.querySelector('#room-form');
@@ -112,7 +112,7 @@ function hasCompleteGeneration(save) {
 
 export async function prepareRoomSave(rom) {
   if (!secret) return null;
-  const saveRom = rom === nativeRom ? speedchoice : rom;
+  const saveRom = isNativeRom(rom) ? speedchoice : rom;
   const path = '/api/rooms/' + code + '/save/' + saveRom;
   const response = await api(path, { allowMissing: true });
   const remote = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;

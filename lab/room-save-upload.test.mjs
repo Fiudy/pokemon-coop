@@ -24,7 +24,7 @@ test('SRAM changed while awaiting server acknowledgement is uploaded on the next
       },
     },
     setInterval(callback, delay) { intervals.push({ callback, delay }); },
-    nativeRom: 'native',
+    isNativeRom: id => id === 'native',
     speedchoice: 'speedchoice',
     fetch(path, { method, headers, body }) {
       if (path.endsWith('/presence')) return Promise.resolve({ ok: true, json: async () => ({ players: [] }) });

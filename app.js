@@ -1,4 +1,4 @@
-import { nativeRom } from './native-profile.js';
+import { isNativeRom } from './native-profile.js';
 import { attachCompactGame } from './compact-game.js';
 import { prepareCheckpoint } from './checkpoint.js';
 import { readMapState, startMap } from './map.js';
@@ -60,10 +60,10 @@ async function loadRom(rom, automatic, reserved = false) {
     const gameName = Array.from(digest, byte =>
       byte.toString(16).padStart(2, '0')
     ).join('');
-    if (automatic && gameName !== nativeRom) throw new Error('SHA-256 da ROM coop incompatível.');
+    if (automatic && !isNativeRom(gameName)) throw new Error('SHA-256 da ROM coop incompatível.');
 
     const restoreRoomSave = await prepareRoomSave(gameName);
-    const checkpoint = mapRoom && gameName === nativeRom
+    const checkpoint = mapRoom && isNativeRom(gameName)
       ? await prepareCheckpoint(mapRoom, gameName, restoreRoomSave).catch(() => null) : null;
     const emulatorName = mapRoom ? gameName + '-' + mapRoom.code + '-' + mapRoom.secret.slice(0, 12) : gameName;
     const emulatorRom = mapRoom ? new File([rom], emulatorName + '.gba') : rom;

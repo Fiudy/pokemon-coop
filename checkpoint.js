@@ -1,11 +1,12 @@
 import { checkpointFormat, inspectCheckpoint } from './checkpoint-format.js';
-import { nativeRom, nativeSymbols } from './native-profile.js';
+import { nativeProfileFor } from './native-profile.js';
 
 const status = () => document.querySelector('#checkpoint-status');
 
 function isWhiteoutRecovery(sample, rom) {
   const { state, bytes } = sample;
-  if (rom !== nativeRom || !state.active || !state.busy || state.fading ||
+  const nativeSymbols = nativeProfileFor(rom)?.symbols;
+  if (!nativeSymbols || !state.active || !state.busy || state.fading ||
       state.fieldMenu || state.movementState !== 'idle' || !inspectCheckpoint(bytes)) return false;
   // IWRAM sScriptContext1 and the return-address range of the two recovery
   // scripts for the pinned ROM, not an inference from map or battle status.

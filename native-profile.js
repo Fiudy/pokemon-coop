@@ -29,5 +29,8 @@ export const nativeSymbols = {
   absentBattlers: 0x02023d70
 };
 
-
-
+// Only compiled, verified ROM hashes may be registered here. The previous
+// working binary stays the default until a new release is explicitly staged.
+const nativeProfiles = new Map([[nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})]]);
+export function nativeProfileFor(rom) { return nativeProfiles.get(rom); }
+export function isNativeRom(rom) { return nativeProfiles.has(rom); }
