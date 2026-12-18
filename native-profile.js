@@ -31,6 +31,22 @@ export const nativeSymbols = {
 
 // Only compiled, verified ROM hashes may be registered here. The previous
 // working binary stays the default until a new release is explicitly staged.
-const nativeProfiles = new Map([[nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})]]);
+export const previewNativeRom = '25549be5f873c360aa1da7c8639e3c3bb6ae63534ffe4b4d7bba225120be27e4';
+const previewSymbols = Object.freeze({
+  ...nativeSymbols,
+  avatar: 0x02037210,
+  objects: 0x02036fd0,
+  whiteoutHealTask: 0x0807ffa0,
+  whiteoutHealScript: 0x081a9c8a,
+  fieldPoisonScript: 0x081a9cf0,
+  menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x08079458, 0x080796e0]),
+  mapHeader: 0x02036f94,
+  paletteFade: 0x02037c50,
+  startMenuTask: 0x0806fd34,
+});
+const nativeProfiles = new Map([
+  [nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})],
+  [previewNativeRom, Object.freeze({symbols:previewSymbols,mailboxBytes:288})],
+]);
 export function nativeProfileFor(rom) { return nativeProfiles.get(rom); }
 export function isNativeRom(rom) { return nativeProfiles.has(rom); }
