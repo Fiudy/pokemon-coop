@@ -13,11 +13,11 @@
   </style>
 </head>
 <body>
-  <h1>Laboratório de cabo virtual</h1>
+  <h1>{{TITLE}}</h1>
   <p id="status" role="status">Conectando ao laboratório…</p>
-  <canvas id="screen" width="240" height="160" aria-label="Tela da ROM diagnóstica do seu controle"></canvas>
+  <canvas id="screen" width="240" height="160" aria-label="Tela do seu jogador"></canvas>
   <p><kbd>Setas</kbd> mover · <kbd>Z</kbd> A · <kbd>X</kbd> B · <kbd>Enter</kbd> Start · <kbd>Shift</kbd> Select</p>
-  <p>Use duas abas. Não é uma sessão de FireRed e não lê nem grava saves da campanha.</p>
+  <p>{{DESCRIPTION}}</p>
   <script>
     const socket = new WebSocket('ws://' + location.host + '/link');
     const status = document.querySelector('#status');

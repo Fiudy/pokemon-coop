@@ -49,3 +49,11 @@ test('malformed controller masks cannot pass to the emulator', () => {
   session.tick(false);
   assert.deepEqual(events, [[0, 0]]);
 });
+
+test('a fast press and release between ticks registers for exactly one emulated frame', () => {
+  const {session, events, makePeer}=harness(), a=makePeer(), b=makePeer();
+  session.join(a); session.join(b);
+  session.input(a,1); session.input(a,0);
+  session.tick(false); session.tick(false);
+  assert.deepEqual(events,[[1,0],[0,0]]);
+});

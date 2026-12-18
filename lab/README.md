@@ -1,6 +1,6 @@
 # PokéCoop: laboratório do cabo virtual e roteiro de integração
 
-## Resultado de 18/12/2026
+## Fase diagnóstica: cabo virtual
 
 O laboratório executa dois GBAs no mesmo processo WASM com cabo virtual. Dois clientes WebSocket recebem somente a sua própria tela e enviam seu controle. A emulação espera o segundo participante, pausa quando a conexão fecha e zera botões pendentes. Serve apenas em loopback e não dispõe de API de save. Não foi conectado ao mapa, aos convites ou ao volume da campanha.
 
@@ -8,7 +8,7 @@ O laboratório executa dois GBAs no mesmo processo WASM com cabo virtual. Dois c
 - **Controle positivo:** dois núcleos vinculados mostraram `LINK ACTIVE` com a ROM diagnóstica. Duas abas no mesmo computador mostraram papéis P1 e P2 e telas distintas. Ao fechar P2, P1 voltou a aguardar.
 - **FireRed Speedchoice:** a ROM local existente renderizou nos dois núcleos em uma prova de inicialização separada, sem abrir nenhum save. Isso não valida o menu de link, duelo, troca ou transferência de progresso.
 - **EmulatorJS atual:** o pacote oficial `mgba-wasm.data` 4.2.3 é o core 2.0.2, com wrapper Libretro. O app existente não liga o serial entre duas instâncias. O laboratório comprova outro runtime; não prova que a build atual ou seu Netplay oferece essa função.
-- **Pendentes:** duas máquinas físicas, latência na LAN, duelo com FireRed, troca persistente, credenciais de reconexão e coop de campanha. Ao fechar/reabrir uma aba no laboratório, a vaga pode ser reaproveitada; isso não é reconexão autenticada.
+- **Pendentes:** duas máquinas físicas, latência na LAN, duelo FireRed da campanha pela LAN, troca persistente, credenciais de reconexão e coop de campanha. Ao fechar/reabrir uma aba no laboratório, a vaga pode ser reaproveitada; isso não é reconexão autenticada.
 
 ## Reproduzir em Windows com Node 24 e Docker
 
@@ -50,3 +50,19 @@ Abra `http://127.0.0.1:8086/` em duas abas. Não exponha o laboratório na rede:
 | [smogon/pokemon-showdown](https://github.com/smogon/pokemon-showdown) | **Avaliado e não adotado.** Simulação separada não resolve o cabo, as trocas ou os saves nativos. |
 
 Não redistribua ROMs de varejo. Antes de promover um fork ou o seu binário, verificar licenças e avisos dos componentes e a política de distribuição.
+
+## Duelo nativo com saves sintéticos
+
+O cenário usa a revisão nativa Speedchoice já adotada pelo PokéCoop. A preparação abre o Cable Club pelo script e pelas teclas normais do jogo, sem escrever flags de batalha. ALEX e BLAIR usam saves sintéticos que nunca são gravados em disco nem importados da campanha. Ao fim da luta, reinicie o processo de laboratório para repetir o cenário.
+
+```powershell
+$env:POKECOOP_FIRERED_ROM = (Resolve-Path ./roms/pokefirered-speedchoice-coop.gba).Path
+node --test lab/*.test.mjs
+node lab/run.mjs ./link-spike-assets 8086 $env:POKECOOP_FIRERED_ROM
+```
+
+Aguarde o endereço ser impresso, abra duas abas e use **Z** para escolher FIGHT e depois TACKLE em cada uma. A instalação de jogo na 8080 não é interrompida. O modo é local, sem autenticação; não o exponha em LAN ainda. Não inclua a ROM no Git.
+
+**Verificado:** o roteiro original mostrou o link 2P, abriu o duelo com os dois Pokémon, aceitou ações independentes e registrou dano. O teste verificou queda de HP de BLAIR de 18 para 0, retorno dos dois ao campo e SHA idêntico da ROM. Nas duas abas foram conferidos os menus reais, com Pikachu no P1 e Jigglypuff no P2, e a pausa ao fechar a segunda aba. Não validei toda a luta clicando nos dois navegadores: o combate completo é exercitado pelo teste automatizado do núcleo. Ainda não há integração com convites, saves reais ou dispositivos físicos diferentes.
+
+**Referência adicional aplicada:** [pret/pokefirered](https://github.com/pret/pokefirered) forneceu a descrição dos setores/checksums, estrutura de party, sequência de Cable Club e posições do Colosseum. Não há código do jogo, binário nem save importado neste PR.

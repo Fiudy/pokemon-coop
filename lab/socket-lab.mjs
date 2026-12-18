@@ -3,8 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { createLinkSession } from './link-session.mjs';
 import { WebSocketServer as WSS } from 'ws';
 
-export async function openLab(engine) {
-  const html = await readFile(new URL('./index.html', import.meta.url));
+export async function openLab(engine, { duel = false } = {}) {
+  const template = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const html = template
+    .replace('{{TITLE}}', duel ? 'FireRed · Duelo nativo de teste' : 'Laboratório de cabo virtual')
+    .replace('{{DESCRIPTION}}', duel
+      ? 'ALEX e BLAIR são fictícios. Os saves existem só em memória. Abra duas abas para jogar.'
+      : 'Use duas abas. Não é uma sessão de FireRed e não lê nem grava saves da campanha.');
   const http = createServer((req, res) => {
     if (req.method !== 'GET' || req.url !== '/') { res.writeHead(404); res.end(); return; }
     res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'});
