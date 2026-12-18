@@ -39,4 +39,3 @@ test('refuses missing symbols and reversed recovery bounds',()=>{
  assert.throws(()=>buildNativeProfile(bytes,text.replace('sScriptContext1','other')),/sScriptContext1/);
  assert.throws(()=>buildNativeProfile(bytes,text.replace('081a9924','081a9800')),/recupera/i);
 });
-

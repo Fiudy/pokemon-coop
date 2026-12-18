@@ -32,4 +32,3 @@ export function inviteFeedbackCode(event) {
   if(['campaign_preparing','accepted'].includes(event.status))return 6;
   return 0;
 }
-

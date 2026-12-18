@@ -33,4 +33,3 @@ test('only server-derived or recognized interaction statuses become feedback',()
  assert.equal(inviteFeedbackCode({type:'interaction_invite',status:'campaign_preparing'}),6);
  assert.equal(inviteFeedbackCode({type:'party_update',status:'pending'}),0);
 });
-
