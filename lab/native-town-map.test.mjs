@@ -62,6 +62,7 @@ test('native map screen refreshes the coarse tail without rewriting field peers 
   const local={active:true,mapGroup:3,mapNum:0};
   mailbox.observe(local);
   view.setUint32(addr+12,2,true);
+  mailbox.selectLiveAddress();
   mailbox.update(local,peers,{taken:1,flags:2,version:3,mine:4});
   assert.equal(view.getUint8(addr+20),1);
   assert.equal(view.getUint8(addr+36),0);
