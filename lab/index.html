@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PokéCoop · Laboratório de link</title>
+  <style>
+    :root{color-scheme:dark;font:1rem system-ui;background:#101721;color:#edf4fc}
+    body{padding:1rem;max-width:35rem;margin:auto}
+    h1{font-size:1.5rem}
+    canvas{width:100%;max-width:480px;height:auto;image-rendering:pixelated;background:#060a0f;display:block;border:1px solid #7b91aa}
+    kbd{background:#273549;border-radius:.2rem;padding:.15rem .3rem}
+  </style>
+</head>
+<body>
+  <h1>{{TITLE}}</h1>
+  <p id="status" role="status">Conectando ao laboratório…</p>
+  <canvas id="screen" width="240" height="160" aria-label="Tela do seu jogador"></canvas>
+  <p><kbd>Setas</kbd> mover · <kbd>Z</kbd> A · <kbd>X</kbd> B · <kbd>Enter</kbd> Start · <kbd>Shift</kbd> Select</p>
+  <p>{{DESCRIPTION}}</p>
+  <script>
+    const socket = new WebSocket('ws://' + location.host + '/link');
+    const status = document.querySelector('#status');
+    const canvas = document.querySelector('#screen');
+    const screen = canvas.getContext('2d');
+    const map = new Map([['KeyZ',0],['KeyX',1],['ShiftLeft',2],['Enter',3],['ArrowRight',4],['ArrowLeft',5],['ArrowUp',6],['ArrowDown',7],['KeyW',8],['KeyQ',9]]);
+    let seat, mask = 0;
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('message', ({data}) => {
+      if (typeof data === 'string') {
+        const event = JSON.parse(data);
+        if (event.type === 'seat') seat = event.seat + 1;
+        if (event.type === 'state') status.textContent = 'Jogador ' + seat + (event.running ? ': dois controles conectados.' : ': aguardando o outro jogador.');
+      } else if (data.byteLength === 240 * 160 * 4) {
+        screen.putImageData(new ImageData(new Uint8ClampedArray(data), 240, 160), 0, 0);
+      }
+    });
+    socket.addEventListener('close', () => { status.textContent = 'Desconectado. Recarregue para tentar entrar novamente.'; });
+    function send() { if (socket.readyState === WebSocket.OPEN) socket.send(String(mask)); }
+    for (const event of ['keydown', 'keyup']) window.addEventListener(event, e => {
+      const bit = map.get(e.code);
+      if (bit === undefined) return;
+      e.preventDefault();
+      const next = event === 'keydown' ? mask | (1 << bit) : mask & ~(1 << bit);
+      if (next !== mask) { mask = next; send(); }
+    });
+    function release() { mask = 0; send(); }
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  </script>
+</body>
+</html>
