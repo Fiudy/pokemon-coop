@@ -195,3 +195,39 @@ test('failed suspension does not connect or resume a session that never paused',
   await flush();
   assert.deepEqual(h.events,['suspend']);
 });
+
+test('returns from the battle using its own A/B controls, without a site button', async () => {
+  const h = harness();
+  h.present.open('one');
+  await flush();
+  const s = h.session();
+  s.onState({running:true,seat:0});
+  assert.equal(h.host.children[0].dataset.phase,'running');
+  assert.equal(h.exit().hidden,true);
+  s.onEnd({reason:'finished'});
+  assert.equal(h.host.children[0].dataset.phase,'ended');
+  h.dispatch(h.win,'keydown',{code:'KeyX'});
+  await flush();
+  assert.equal(h.present.active,false);
+  assert.deepEqual(h.events.at(-1),['resume','lease']);
+});
+
+test('gamepad A cannot dismiss the result until released and newly pressed', async () => {
+  const h = harness();
+  const pad = {connected:true,mapping:'standard',axes:[0,0],buttons:Array.from({length:16},()=>({pressed:false}))};
+  h.win.navigator.getGamepads=()=>[pad];
+  h.present.open('one');
+  await flush();
+  h.session().onState({running:true,seat:0});
+  pad.buttons[0].pressed=true;
+  h.session().onEnd({reason:'finished'});
+  h.frame();
+  assert.equal(h.present.active,true);
+  pad.buttons[0].pressed=false;
+  h.frame();
+  pad.buttons[0].pressed=true;
+  h.frame();
+  await flush();
+  assert.equal(h.present.active,false);
+  assert.deepEqual(h.events.at(-1),['resume','lease']);
+});

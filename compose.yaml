@@ -3,6 +3,8 @@ services:
     build: .
     environment:
       POKECOOP_DEFAULT_ROOM: ${POKECOOP_DEFAULT_ROOM:-}
+      POKECOOP_CAMPAIGN_DUEL: ${POKECOOP_CAMPAIGN_DUEL:-0}
+      POKECOOP_DUEL_ASSETS: ${POKECOOP_DUEL_ASSETS:-}
     ports:
       - "8080:80"
     volumes:

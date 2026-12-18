@@ -3,7 +3,6 @@ import { createCampaignDuelPause } from './campaign-duel-pause.js';
 import { attachCampaignDuelSurface } from './campaign-duel-surface.js';
 import { createCampaignDuelClient, connectCampaignArena } from './campaign-duel-client.js';
 import { readParty, showParty } from "./party.js";
-import { showInvitations } from "./invitations.js";
 // Addresses from arm-none-eabi-nm on the ELF for this exact Speedchoice ROM.
 export const speedchoice =
   "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac";
@@ -267,7 +266,18 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   const layer = document.createElement("div");
   layer.className = "remote-layer";
   const native = rom === nativeRom ? createMailbox(manager) : null;
-  screen.append(layer);
+  const notice = document.createElement('p');
+  notice.className = 'game-interaction-notice';
+  notice.setAttribute('role', 'status');
+  notice.hidden = true;
+  screen.append(layer, notice);
+  let noticeTimer;
+  function interactionNotice(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+    notice.hidden = !message;
+    if (message) noticeTimer = setTimeout(() => { notice.hidden = true; }, 4500);
+  }
   const peers = new Map();
   let socket;
   let campaignDuel;
@@ -289,7 +299,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     });
     campaignDuel = createCampaignDuelClient({
       surface,
-      notify:message => { document.querySelector('#status').textContent = message; },
+      notify:interactionNotice,
       send(message) {
         if (socket?.readyState !== WebSocket.OPEN) return false;
         socket.send(JSON.stringify(message));
@@ -328,9 +338,6 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   }
   const interactionModes = ['trade', 'duel', 'npc-duo'];
   let incomingInvite;
-  const invitations = showInvitations(message => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-  });
   let local;
   let lastMap;
   let previous = "";
@@ -405,7 +412,6 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
         lastSentMap = undefined;
         lastParty = "";
         partyPanel?.snapshot(event.party || [], event.feed || []);
-        invitations.snapshot(event.playerId, event.party || []);
         for (const peer of event.players) peers.set(peer.playerId, { ...peer, seen: performance.now() });
         status.textContent = "Presença no mapa conectada.";
       }
@@ -418,19 +424,16 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       }
       if (event.type === "party_update") partyPanel?.update(event);
       if (event.type === "party_left") partyPanel?.remove(event.playerId);
-      if (event.type === "party_update") invitations.update(event);
-      if (event.type === "party_left") invitations.remove(event.playerId);
       if (event.type === "interaction_invite") {
         if (event.status === 'pending' && event.incoming)
           incomingInvite = { id: event.id, mode: interactionModes.indexOf(event.mode) + 1 };
         else if (incomingInvite?.id === event.id) incomingInvite = undefined;
-        if (!event.nativeCampaign) invitations.receive(event);
+        if (event.status === 'pending' && !event.incoming) interactionNotice('Convite enviado.');
+        if (!event.nativeCampaign && event.status === 'expired') interactionNotice('O convite expirou.');
+        if (!event.nativeCampaign && event.status === 'declined') interactionNotice('O convite foi recusado.');
+        if (!event.nativeCampaign && event.status === 'accepted' && event.mode === 'npc-duo') interactionNotice('Convite de dupla aceito.');
       }
-      if (event.type === "interaction_error" && event.nativeCampaign) {
-        document.querySelector('#status').textContent = event.message;
-      } else if (event.type === "interaction_error" || event.type === "trade_state" || event.type === "trade_job_status") {
-        invitations.receive(event);
-      }
+      if (event.type === "interaction_error") interactionNotice(event.message);
       if (event.type === "journey_event") partyPanel?.event(event);
       if (event.type === "story_state_update") {
         const sharedDex = storyState && !storyState.sharedFlags.pokedex && event.state.sharedFlags.pokedex;
@@ -453,7 +456,6 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       canReserve = false;
       showStory();
       partyPanel?.snapshot([], []);
-      invitations.snapshot(null, []);
       native?.update(local, peers);
       layer.replaceChildren();
       if ([1008, 4001].includes(event.code)) {
@@ -481,7 +483,10 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       if (ready && signal?.interaction) {
         const { target, mode } = signal.interaction;
         const matches = [...peers.values()].filter(peer => parseInt(peer.playerId.slice(0, 8), 16) === target);
-        if (matches.length === 1 && (mode === 4 || interactionModes[mode - 1])) {
+        // Never start the old browser-only proposal (it could leave players unable
+        // to complete consent). Native trade requires its own end-to-end handoff.
+        if (mode === 1) interactionNotice('A troca ainda não está disponível dentro do jogo.');
+        if (mode !== 1 && matches.length === 1 && (mode === 4 || interactionModes[mode - 1])) {
           nativeIntent = { type: 'interaction_start', source: 'native-field', target: matches[0].playerId,
             mode: mode === 4 ? 'npc-duo' : interactionModes[mode - 1],
             ...(mode === 4 ? { trainer: 'route3-janice' } : {}) };
@@ -583,6 +588,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       stopped = true;
       campaignDuel?.disconnected();
       clearInterval(timer);
+      clearTimeout(noticeTimer);
       socket.close();
     },
     { once: true },

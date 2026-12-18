@@ -17,14 +17,12 @@ test('live game and compact controls are first in DOM, before optional room deta
   assert.match(page, /<details\s+id="room-panel"[^>]*>\s*<summary>Sala e progresso/);
 });
 
-test('invite status and responses stay reachable with experimental form collapsed', () => {
-  const panel = page.match(/<section\s+id="interaction-panel"[^>]*>([\s\S]+?)<\/section>/)?.[1];
-  assert.ok(panel);
-  assert.match(panel, /<details>\s*<summary[^>]*>Convites de teste/);
-  const collapsedEnd = panel.indexOf('</details>');
-  assert.ok(collapsedEnd >= 0);
-  assert.ok(panel.indexOf('role="status"') > collapsedEnd);
-  assert.ok(panel.indexOf('data-reply="accept"') > collapsedEnd);
+test('live game no longer exposes browser invite or trade controls', () => {
+  assert.doesNotMatch(page, /interaction-panel|trade-dialog|data-invite|data-reply/);
+  const map = readFileSync(new URL('../map.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(map, /showInvitations|invitations\.receive/);
+  assert.match(map, /screen\.append\(layer, notice\)/);
+  assert.match(map, /source: 'native-field'/);
 });
 
 test('compact and narrow layouts retain the real screen and disclosure controls', () => {
