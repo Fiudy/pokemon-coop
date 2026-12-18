@@ -84,6 +84,23 @@ def patch_existing_npc(path, original, coop_label, lines, message_mode=''):
     path.write_text(source, encoding='utf-8')
 
 
+def patch_story_intro(path, anchor, coop_label, lines):
+    source = path.read_text(encoding='utf-8')
+    source = replace_once(source, anchor, f'\tcall {coop_label}\n' + anchor)
+    source += f"""
+{coop_label}:
+	specialvar VAR_RESULT, CoopHasNearbyPartner
+	compare VAR_RESULT, TRUE
+	goto_if_eq {coop_label}Talk
+	return
+{coop_label}Talk:
+	msgbox {coop_label}Text
+	return
+"""
+    source += text_block(coop_label + 'Text', lines)
+    path.write_text(source, encoding='utf-8')
+
+
 def apply(root):
     patch_center(root / 'data/scripts/pkmn_center_nurse.inc')
     specials = root / 'data/specials.inc'
@@ -110,6 +127,23 @@ def apply(root):
                        'PalletTown_ProfessorOaksLab_Text_OakThreeMonsChooseOne', 'CoopJourneyOak',
                        [r"OAK: Vejo que vieram juntos!\p", r"Cada treinador escolhe o seu\n",
                         "primeiro parceiro.$"])
+
+
+    patch_story_intro(
+        root / 'data/maps/Route25_SeaCottage/scripts.inc',
+        '\tcheckplayergender\n\tcompare VAR_RESULT, MALE\n'
+        '\tgoto_if_eq Route25_SeaCottage_EventScript_BillAskForHelpMale\n',
+        'CoopJourneyBill',
+        [r"Vieram juntos ate aqui?\p", r"Preciso de ajuda na cabine.\n",
+         "A maquina e de um por vez.$"],
+    )
+    patch_story_intro(
+        root / 'data/maps/SSAnne_CaptainsOffice/scripts.inc',
+        '\tmsgbox SSAnne_CaptainsOffice_Text_CaptainIFeelSeasick\n',
+        'CoopJourneyCaptain',
+        [r"Uma dupla a bordo?\p", r"Ajudem um ao outro na viagem.\n",
+         "Meu segredo eu ensino a cada um.$"],
+    )
 
 
 if __name__ == '__main__':

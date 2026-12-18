@@ -35,6 +35,28 @@ class JourneyTests(unittest.TestCase):
             self.assertEqual(text.count("setflag BADGE"), 1)
             self.assertIn("lock\n\tfaceplayer\n\tmsgbox TestPairText\n\trelease\n\treturn", text)
 
+    def test_story_acknowledgment_does_not_change_progression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "npc.inc"
+            before = (
+                "StoryNPC::\n\tlock\n\tgoto_if_set DONE, AlreadyDone\n"
+                "\tcheckplayergender\n\tmsgbox Original, MSGBOX_YESNO\n"
+                "\tgiveitem_msg Reward, ITEM_SS_TICKET, 1, MUS_FAN5\n"
+                "\tsetflag DONE\n\trelease\n\tend\n"
+            )
+            path.write_text(before, encoding="utf-8")
+            journey.patch_story_intro(path, "\tcheckplayergender\n", "Pair",
+                                      ["Voces vieram juntos?$"])
+            patched = path.read_text(encoding="utf-8")
+            self.assertTrue(patched.startswith(before.replace(
+                "\tcheckplayergender\n", "\tcall Pair\n\tcheckplayergender\n")))
+            appended = patched[patched.index("\nPair:"):]
+            self.assertIn("specialvar VAR_RESULT, CoopHasNearbyPartner", appended)
+            self.assertIn("msgbox PairText", appended)
+            self.assertNotIn("setflag", appended)
+            self.assertNotIn("giveitem", appended)
+
+
     def test_missing_or_duplicate_hooks_fail_closed(self):
         with tempfile.TemporaryDirectory() as root:
             path = pathlib.Path(root) / "nurse.inc"
