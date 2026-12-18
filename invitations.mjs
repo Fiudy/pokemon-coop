@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { nativeRom } from './native-profile.js';
 
 const modes = new Set(['trade', 'duel', 'npc-duo']);
 const ttl = 30000;
@@ -12,7 +13,7 @@ function isNearJanice(member, target) {
     !a.inBattle && !b.inBattle && !b.busy;
 }
 
-export function createInvitations(send) {
+export function createInvitations(send, {reserveDuel} = {}) {
   const byPlayer = new Map();
   const key = member => member.code + ':' + member.id;
   const roster = member => JSON.stringify(member.party?.party || []);
@@ -30,11 +31,12 @@ export function createInvitations(send) {
     }
   }
 
-  function finish(invite, status) {
+  function finish(invite, status, seats) {
     clearTimeout(invite.timer);
     for (const member of [invite.from, invite.to]) {
       byPlayer.delete(key(member));
-      send(member.ws, { type: 'interaction_invite', id: invite.id, mode: invite.mode, trainer: invite.trainer, status });
+      send(member.ws, { type: 'interaction_invite', id: invite.id, mode: invite.mode, trainer: invite.trainer, status,
+        ...(seats ? {duelUrl:seats[member===invite.from ? 0 : 1]} : {}) });
     }
   }
 
@@ -109,7 +111,10 @@ export function createInvitations(send) {
       if (member === invite.from && data.action === 'cancel') finish(invite, 'cancelled');
       if (member === invite.to && data.action === 'decline') finish(invite, 'declined');
       if (member === invite.to && data.action === 'accept') {
-        if (invite.mode !== 'trade') finish(invite, 'accepted');
+        if (invite.mode === 'duel' && reserveDuel && invite.from.rom === nativeRom) {
+          const seats=reserveDuel();
+          finish(invite,seats ? 'duel_ready' : 'duel_busy',seats);
+        } else if (invite.mode !== 'trade') finish(invite, 'accepted');
         else {
           clearTimeout(invite.timer);
           invite.offers = new Map();

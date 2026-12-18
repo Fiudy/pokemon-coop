@@ -3,6 +3,7 @@ import { createStoryStore } from "./story-server.mjs";
 import { attachMapSocket } from "./map-server.mjs";
 import { checkpointRoute } from "./checkpoint-server.mjs";
 import { nativeRom } from "./native-profile.js";
+import { attachDuelPilot } from "./lab/duel-gateway.mjs";
 import { randomBytes, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -67,7 +68,10 @@ async function readOptional(path) {
   }
 }
 
-const rom = await readOptional("/roms/pokefirered-speedchoice-coop.gba");
+const romFile = process.env.ROOM_ROM_FILE || "/roms/pokefirered-speedchoice-coop.gba";
+const rom = await readOptional(romFile);
+const duelAssets = process.env.POKECOOP_DUEL_ASSETS;
+const duelPage = duelAssets ? await readFile(new URL("./lab/duel.html", import.meta.url)) : null;
 const defaultRom = rom && hash(rom) === nativeRom ? rom : null;
 if (rom && !defaultRom) console.error("ROM da sala: SHA-256 incompatível.");
 
@@ -80,6 +84,11 @@ setInterval(() => {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/duel" && req.method === "GET" && duelPage) {
+      res.writeHead(200, {"Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "Referrer-Policy":"no-referrer"});
+      res.end(duelPage);
+      return;
+    }
     if (url.pathname === "/api/rom/default" && req.method === "GET") {
       const code = url.searchParams.get("room") || "";
       const secret = /^Bearer ([a-f0-9]{48})$/.exec(
@@ -219,9 +228,12 @@ const server = createServer(async (req, res) => {
       });
   }
 });
+const duelPilot = duelAssets && defaultRom ? attachDuelPilot(server, {assets:duelAssets,rom:romFile}) : null;
 attachMapSocket(server, async (code, secret) => {
   const id = hash(secret);
   const profile = await readOptional(join(root, code, id + ".json"));
   return profile && { id, name: JSON.parse(profile).name };
-}, createStoryStore(root));
-server.listen(80, "0.0.0.0");
+}, createStoryStore(root), {reserveDuel:duelPilot?.reserve});
+server.listen(Number(process.env.PORT || 80), process.env.HOST || "0.0.0.0", () => {
+  console.info("PokéCoop HTTP port:",server.address().port);
+});

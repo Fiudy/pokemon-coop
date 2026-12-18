@@ -50,14 +50,14 @@ function parseState(data) {
   return { mapGroup, mapNum, x, y, elevation, facing, movementState, gender, inBattle, busy };
 }
 
-export function attachMapSocket(server, authenticate, story) {
+export function attachMapSocket(server, authenticate, story, {reserveDuel} = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const rooms = new Map();
   const feeds = new Map();
   function send(ws, data) {
     if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 65536) ws.send(JSON.stringify(data));
   }
-  const invitations = createInvitations(send);
+  const invitations = createInvitations(send,{reserveDuel});
   function broadcast(room, except, data) {
     for (const member of room.values()) {
       if (member !== except && member.rom === except.rom) send(member.ws, data);
@@ -65,6 +65,7 @@ export function attachMapSocket(server, authenticate, story) {
   }
 
   server.on('upgrade', (req, socket, head) => {
+    if (req.url === '/api/duel' && reserveDuel) return;
     if (req.url !== '/api/map' || !req.headers.origin) return socket.destroy();
     let host;
     try { host = new URL(req.headers.origin).host; } catch { return socket.destroy(); }
