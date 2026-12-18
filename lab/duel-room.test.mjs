@@ -29,8 +29,8 @@ function peer(base,path) {
   });
   return {ws,events,frame:()=>frame,lastState:()=>events.findLast(m=>m.type==='state')};
 }
-test('room invite opens two native practice seats; reconnect resumes and both campaign saves remain unchanged',
-  {skip:!assets||!rom,timeout:125000}, async ()=>{
+test('native practice duel resumes on quick rejoin but times out without a winner after a sustained disconnect',
+  {skip:!assets||!rom,timeout:165000}, async ()=>{
     const temp=resolve(tmpdir());
     const sandbox=await mkdtemp(join(temp,'pokecoop-duel-e2e-'));
     const clients=[];
@@ -86,7 +86,34 @@ test('room invite opens two native practice seats; reconnect resumes and both ca
       await until(()=>resumed.lastState()?.running);
       assert.equal(resumed.lastState().seat,1);
       assert.ok(await until(()=>resumed.frame()));
-      for(const p of [a,b]) assert.deepEqual(Buffer.from(await (await req(savePath,{headers:p.header})).arrayBuffer()),p.data);
+      // A second disconnect must close the match rather than award a win.
+      const survivorClosed=once(first.ws,'close');
+      resumed.ws.close();
+      await until(()=>first.lastState()?.running===false);
+      const ended=await until(()=>first.events.find(x=>x.type==='ended'),38000);
+      assert.deepEqual(ended,{type:'ended',reason:'reconnect_timeout'});
+      const [closeCode]=await survivorClosed;
+      assert.equal(closeCode,1000);
+
+      for(const p of [a,b]) {
+        const response=await req(savePath,{headers:p.header});
+        assert.equal(response.status,200);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()),p.data);
+      }
+
+      // The finished match must release the pilot for another accepted invitation.
+      for(const p of [a,b]) assert.deepEqual(
+        p.events.filter(x=>x.type==='interaction_invite' && x.id===invitation.id).map(x=>x.status),
+        ['pending','duel_ready']);
+      a.ws.send(JSON.stringify({type:'interaction_start',mode:'duel',target:b.playerId}));
+      const fresh=await until(()=>b.events.find(x=>x.status==='pending' && x.incoming && x.id!==invitation.id));
+      b.ws.send(JSON.stringify({type:'interaction_reply',id:fresh.id,action:'accept'}));
+      const freshSeats=await Promise.all([a,b].map(p=>until(()=>p.events.find(x=>x.id===fresh.id && x.status!=='pending'))));
+      for(const [index,seat] of freshSeats.entries()) {
+        assert.equal(seat.status,'duel_ready');
+        assert.match(seat.duelUrl,/^\/duel#[a-f0-9]{48}$/);
+        assert.notEqual(seat.duelUrl,[one,two][index].duelUrl);
+      }
     } catch (e) {
       if(stderr) console.error(stderr.slice(-1600));
       throw e;
