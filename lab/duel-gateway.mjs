@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createDuelPilot } from './duel-pilot.mjs';
+import { encodeDuelFrame, pixelProtocol } from '../duel-pixels.js';
 
 const ticketPattern = /^[a-f0-9]{48}$/;
 const roomPattern = /^[a-f0-9]{16}$/;
@@ -46,9 +47,15 @@ export function attachDuelPilot(server, { assets, rom, spawn, authenticateCampai
       if(activeCampaignTicket)pilot.endReservation(activeCampaignTicket,'campaign_disconnect');
       else seat?.leave();
     });
+    let legacyFrame=0;
     const peer={
       notify(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value));},
-      frame(buffer){if(ws.readyState===WebSocket.OPEN&&ws.bufferedAmount===0)ws.send(buffer,{binary:true});},
+      frame(buffer) {
+        if(ws.protocol!==pixelProtocol && legacyFrame++%2!==0)return;
+        if(ws.readyState!==WebSocket.OPEN || ws.bufferedAmount!==0)return;
+        const payload=ws.protocol===pixelProtocol ? encodeDuelFrame(buffer) : buffer;
+        if(payload)ws.send(payload,{binary:true});
+      },
       end(){ws.close(1000,'Duel closed');},
     };
     function admit(ticket, mode) {

@@ -37,10 +37,10 @@ export function duelState(engine) {
 // Scripted controller input to the original game on the pinned ROM and WASM build.
 // This is test setup only. There are no forced battle flags or emulator memory mutations.
 const intoArena = [
-  'W180,W500,*S,W60,*A,W100,*A,W160,*A20,W310', // Continue the two synthetic saves.
+  'W350,*S,W60,*A,W90,*A,W130,*A20,W230', // Continue the two synthetic saves.
   '*U10,*A15,W90,*U12,*A15,W100,*D,*A14,W120,*D,*A,W80', // Right-hand attendant, Colosseum.
   '*A,W105,*A,W120,*A,W160,W140,*A,W180,0A,W210,1A,W380,0A12,W370,*A,W120,0A,W380', // Save and 2P link handshake.
-  '*A,W240,W900,*A25,W600', // Original transition into the Colosseum.
+  '*A,W900,*A25,W320', // Original transition into the Colosseum.
   '*U36,0L35,1R35,W120,*A,W180', // Each player's starting tile.
   'W360,W520,*A12,W260', // Trainer intro through FIGHT prompt.
 ].join(',');
