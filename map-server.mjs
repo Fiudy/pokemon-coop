@@ -50,14 +50,14 @@ function parseState(data) {
   return { mapGroup, mapNum, x, y, elevation, facing, movementState, gender, inBattle, busy };
 }
 
-export function attachMapSocket(server, authenticate, story, {reserveDuel,openTradeSession,getTradeStatus,validateNativeInteraction} = {}) {
+export function attachMapSocket(server, authenticate, story, {reserveDuel,openTradeSession,getTradeStatus,validateNativeInteraction,prepareCampaignDuel} = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const rooms = new Map();
   const feeds = new Map();
   function send(ws, data) {
     if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 65536) ws.send(JSON.stringify(data));
   }
-  const invitations = createInvitations(send,{reserveDuel,openTradeSession,validateNativeInteraction});
+  const invitations = createInvitations(send,{reserveDuel,openTradeSession,validateNativeInteraction,prepareCampaignDuel});
   function broadcast(room, except, data) {
     for (const member of room.values()) {
       if (member !== except && member.rom === except.rom) send(member.ws, data);
@@ -184,14 +184,18 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
         const state = parseState(data);
         if (!state) return;
         const transition = !member.state || member.state.mapNum !== state.mapNum || member.state.mapGroup !== state.mapGroup;
-        if (!transition && now - member.last < 50) return;
         member.seq = data.seq;
         member.last = now;
         if (transition) {
           console.info('Mapa: transição', member.code, member.name, state.mapGroup, state.mapNum);
         }
         member.state = { type: 'player_state', ...state, seq: member.seq, playerId: member.id, nickname: member.name, timestamp: now };
-        broadcast(room, member, member.state);
+        // Keep observation current for a following native A press, even if
+        // the visual relay is throttled. This state is never authentication.
+        if (transition || now - (member.broadcastAt ?? 0) >= 50) {
+          member.broadcastAt = now;
+          broadcast(room, member, member.state);
+        }
       } catch {
         ws.close(1008);
       }

@@ -2,6 +2,15 @@ import { randomBytes } from 'node:crypto';
 
 const defaultTimer = (fn, delay) => setTimeout(fn, delay).unref();
 const validMask = mask => Number.isInteger(mask) && mask >= 0 && mask <= 1023;
+const arenaBytes = 0x20000;
+function copyScratchSaves(saves) {
+  if (saves === undefined) return undefined;
+  if (!Array.isArray(saves) || saves.length !== 2 ||
+      !Array.from(saves).every(save=>save instanceof Uint8Array && save.byteLength===arenaBytes)) {
+    throw new TypeError('Expected two disposable arena saves');
+  }
+  return saves.map(save=>Uint8Array.from(save));
+}
 
 // Pilot only: one isolated emulation pair per server, no campaign-save capability.
 export function createDuelPilot({ spawn, setTimer = defaultTimer, clearTimer = clearTimeout }) {
@@ -28,7 +37,9 @@ export function createDuelPilot({ spawn, setTimer = defaultTimer, clearTimer = c
     clearTimer(m.deadline);
     m.deadline=setTimer(()=>finish(m,'startup_timeout'),90000);
     try {
-      m.worker=spawn();
+      const options=m.scratchSaves === undefined ? {} : {scratchSaves:m.scratchSaves};
+      m.worker=spawn(options);
+      m.scratchSaves=undefined;
       m.worker.on('message', message=>{
         if (match!==m) return;
         if(message.type==='ready') {
@@ -49,13 +60,22 @@ export function createDuelPilot({ spawn, setTimer = defaultTimer, clearTimer = c
     } catch { finish(m,'engine_failed'); }
   }
   return {
-    reserve() {
+    reserve({ scratchSaves } = {}) {
       if(match) return null;
       const tickets=[0,1].map(()=>randomBytes(24).toString('hex'));
-      const m={tickets,peers:[null,null],ready:false};
+      const m={tickets,peers:[null,null],ready:false,scratchSaves:copyScratchSaves(scratchSaves)};
       match=m;
       m.deadline=setTimer(()=>finish(m,'join_timeout'),90000);
       return tickets.map(value=>'/duel#'+value);
+    },
+    isReserved(ticket) {
+      return Boolean(match && typeof ticket==='string' && match.tickets.includes(ticket));
+    },
+    endReservation(ticket,reason='cancelled') {
+      if (!match || typeof ticket!=='string' || !match.tickets.includes(ticket) ||
+          !['cancelled','campaign_disconnect'].includes(reason)) return false;
+      finish(match,reason);
+      return true;
     },
     seatOccupied(ticket) {
       if (!match || typeof ticket !== 'string') return false;

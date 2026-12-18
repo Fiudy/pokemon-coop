@@ -103,7 +103,9 @@ export async function prepareRoomSave(rom) {
   let revision = response.headers.get('ETag') || 'none';
 
   let preloaded = !remote;
+  let beginDuelHold;
   return {
+    holdForDuel() { return beginDuelHold?.(); },
     revision: () => revision,
     preload(fs, emulatorName) {
       if (!remote) return;
@@ -116,9 +118,10 @@ export async function prepareRoomSave(rom) {
       if (!preloaded) throw new Error('Save não preparado antes da inicialização do núcleo.');
       let baseline = remote || manager.getSaveFile()?.slice();
       let pending = false;
+      let duelHold = false;
 
       async function upload(manual = false) {
-        if (pending) return;
+        if (pending || duelHold) return;
         pending = true;
         saveButton.disabled = true;
         try {
@@ -144,10 +147,24 @@ export async function prepareRoomSave(rom) {
           message.textContent = error.message;
         } finally {
           pending = false;
-          saveButton.disabled = false;
+          saveButton.disabled = duelHold;
         }
       }
 
+      beginDuelHold = () => {
+        // Use the last acknowledged menu save. Never fabricate a roster
+        // from live RAM, force an upload, or race another save in flight.
+        if (duelHold || pending || !/^"[a-f0-9]{64}"$/.test(revision)) return null;
+        const liveSave = manager.getSaveFile()?.slice();
+        if (!liveSave || !baseline || liveSave.length !== baseline.length ||
+            liveSave.some((byte,index) => byte !== baseline[index])) return null;
+        duelHold = true;
+        saveButton.disabled = true;
+        return { revision, release() {
+          duelHold = false;
+          saveButton.disabled = pending;
+        }};
+      };
       saveButton.disabled = false;
       saveButton.onclick = () => upload(true);
       setInterval(() => upload(), 12000);

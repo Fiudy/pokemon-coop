@@ -1,4 +1,7 @@
 import { nativeRom, nativeSymbols } from "./native-profile.js";
+import { createCampaignDuelPause } from './campaign-duel-pause.js';
+import { attachCampaignDuelSurface } from './campaign-duel-surface.js';
+import { createCampaignDuelClient, connectCampaignArena } from './campaign-duel-client.js';
 import { readParty, showParty } from "./party.js";
 import { showInvitations } from "./invitations.js";
 // Addresses from arm-none-eabi-nm on the ELF for this exact Speedchoice ROM.
@@ -253,7 +256,7 @@ function createMailbox(manager) {
   };
 }
 
-export function startMap(manager, room, rom, checkpoint) {
+export function startMap(manager, room, rom, checkpoint, roomSave) {
   const status = document.querySelector("#map-status");
   if (rom !== speedchoice && rom !== nativeRom) {
     status.textContent =
@@ -267,6 +270,62 @@ export function startMap(manager, room, rom, checkpoint) {
   screen.append(layer);
   const peers = new Map();
   let socket;
+  let campaignDuel;
+  if (native && roomSave) {
+    const campaignRoot = screen.querySelector('#game');
+    const pause = createCampaignDuelPause({
+      getEmulator:() => window.EJS_emulator,
+      getCampaignRoot:() => campaignRoot,
+    });
+    const surface = attachCampaignDuelSurface({
+      host:screen, document, window,
+      connect: callbacks => connectCampaignArena({...callbacks,room,location,WebSocket,
+        onEnd(event) {
+          if (!campaignDuel?.arenaEnded(event.reason)) callbacks.onEnd(event);
+        },
+      }),
+      suspendCampaign: () => campaignDuel.active,
+      resumeCampaign: () => campaignDuel.surfaceReturned(),
+    });
+    campaignDuel = createCampaignDuelClient({
+      surface,
+      notify:message => { document.querySelector('#status').textContent = message; },
+      send(message) {
+        if (socket?.readyState !== WebSocket.OPEN) return false;
+        socket.send(JSON.stringify(message));
+        return true;
+      },
+      hold() {
+        if (!pause.enter()) throw Object.assign(new Error('Não foi possível pausar a campanha.'),{code:'local_unavailable'});
+        let saveHold;
+        let releaseCheckpoint;
+        try {
+          saveHold = roomSave.holdForDuel();
+          if (!saveHold) { pause.leave(); return null; }
+          releaseCheckpoint = checkpoint?.holdForDuel();
+          layer.hidden = true;
+          if (socket?.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({type:'player_hidden',seq:++seq}));
+          }
+          return {revision:saveHold.revision,release() {
+            releaseCheckpoint?.();
+            saveHold.release();
+            layer.hidden = false;
+            previous = '';
+            lastSent = 0;
+            lastSentMap = undefined;
+            pause.leave();
+            campaignRoot?.querySelector('canvas')?.focus();
+          }};
+        } catch (error) {
+          releaseCheckpoint?.();
+          saveHold?.release();
+          pause.leave();
+          throw error;
+        }
+      },
+    });
+  }
   const interactionModes = ['trade', 'duel', 'npc-duo'];
   let incomingInvite;
   const invitations = showInvitations(message => {
@@ -336,6 +395,7 @@ export function startMap(manager, room, rom, checkpoint) {
       socket.send(JSON.stringify({ type: "join", ...room, rom }));
     socket.onmessage = ({ data }) => {
       const event = JSON.parse(data);
+      if (event.type?.startsWith('campaign_duel_')) { campaignDuel?.receive(event); return; }
       if (event.type === "snapshot") {
         playerId = event.playerId;
         ready = true;
@@ -364,9 +424,13 @@ export function startMap(manager, room, rom, checkpoint) {
         if (event.status === 'pending' && event.incoming)
           incomingInvite = { id: event.id, mode: interactionModes.indexOf(event.mode) + 1 };
         else if (incomingInvite?.id === event.id) incomingInvite = undefined;
+        if (!event.nativeCampaign) invitations.receive(event);
+      }
+      if (event.type === "interaction_error" && event.nativeCampaign) {
+        document.querySelector('#status').textContent = event.message;
+      } else if (event.type === "interaction_error" || event.type === "trade_state" || event.type === "trade_job_status") {
         invitations.receive(event);
       }
-      if (event.type === "interaction_error" || event.type === "trade_state" || event.type === "trade_job_status") invitations.receive(event);
       if (event.type === "journey_event") partyPanel?.event(event);
       if (event.type === "story_state_update") {
         const sharedDex = storyState && !storyState.sharedFlags.pokedex && event.state.sharedFlags.pokedex;
@@ -381,6 +445,7 @@ export function startMap(manager, room, rom, checkpoint) {
       render(layer, screen, local, peers, native);
     };
     socket.onclose = (event) => {
+      campaignDuel?.disconnected();
       ready = false;
       peers.clear();
       incomingInvite = undefined;
@@ -406,7 +471,7 @@ export function startMap(manager, room, rom, checkpoint) {
   connect();
   checkpoint?.start(() => checkpointSample);
   const timer = setInterval(() => {
-    if (stopped || (!ready && !checkpoint)) return;
+    if (stopped || campaignDuel?.active || (!ready && !checkpoint)) return;
     try {
       const now = performance.now();
       for (const [id, peer] of peers) if (now - peer.seen > 3500) peers.delete(id);
@@ -423,7 +488,7 @@ export function startMap(manager, room, rom, checkpoint) {
         }
       }
       if (ready && signal?.answer && incomingInvite) {
-        socket.send(JSON.stringify({ type: 'interaction_reply', id: incomingInvite.id, action: signal.answer === 1 ? 'accept' : 'decline' }));
+        socket.send(JSON.stringify({ type: 'interaction_reply', source:'native-field', id: incomingInvite.id, action: signal.answer === 1 ? 'accept' : 'decline' }));
         incomingInvite = undefined;
       }
       if (ready && request && request !== lastRequest && storyState &&
@@ -516,6 +581,7 @@ export function startMap(manager, room, rom, checkpoint) {
     "pagehide",
     () => {
       stopped = true;
+      campaignDuel?.disconnected();
       clearInterval(timer);
       socket.close();
     },

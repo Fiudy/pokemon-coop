@@ -92,7 +92,7 @@ async function loadRom(rom, automatic) {
           const manager = window.EJS_emulator.gameManager;
           restoreRoomSave?.start(manager);
           await checkpoint?.restore(manager, () => readMapState(manager.getState(), gameName));
-          if (mapRoom) startMap(manager, mapRoom, gameName, checkpoint);
+          if (mapRoom) startMap(manager, mapRoom, gameName, checkpoint, restoreRoomSave);
         } catch {
           status.textContent = 'Falha ao restaurar o save da sala. Recarregue antes de jogar.';
         }

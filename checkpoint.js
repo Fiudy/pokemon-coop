@@ -55,6 +55,7 @@ export async function prepareCheckpoint(room, rom, save) {
   const selected = candidates[0];
 
   let paused = bypass;
+  let duelHold = false;
   let pending;
   let lastUpload = performance.now();
   let lastLocal = -1000;
@@ -66,7 +67,7 @@ export async function prepareCheckpoint(room, rom, save) {
   let dirty = false;
 
   async function upload() {
-    if (!dirty || pending || paused || !latest || !remoteRevision) return;
+    if (!dirty || pending || paused || duelHold || !latest || !remoteRevision) return;
     const current = latest;
     pending = (async () => {
       try {
@@ -102,6 +103,13 @@ export async function prepareCheckpoint(room, rom, save) {
   }
 
   return {
+    holdForDuel() {
+      duelHold = true;
+      const button = document.querySelector('#checkpoint-reset');
+      const previous = button.disabled;
+      button.disabled = true;
+      return () => { duelHold = false; button.disabled = previous; };
+    },
     stop() {
       paused = true;
     },
@@ -142,6 +150,7 @@ export async function prepareCheckpoint(room, rom, save) {
       }
 
       button.onclick = async () => {
+        if (duelHold) return;
         paused = true;
         button.disabled = true;
         await pending;
@@ -162,7 +171,7 @@ export async function prepareCheckpoint(room, rom, save) {
       };
 
       const tick = exit => {
-        if (paused) return;
+        if (paused || duelHold) return;
         try {
           const sample = readSample();
           if (!sample) return;
