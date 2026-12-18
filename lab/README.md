@@ -152,3 +152,12 @@ A sala de teste usa o WebSocket de mapa e o mesmo gerenciador de convites. O ada
 A fila guarda a proposta autorizada sem guardar os arquivos de save. Um processo que reassume a tarefa só pode encerrar a autorização com sua própria reserva ainda válida. Se os saves já foram gravados mas a resposta se perdeu, o novo processo consulta o recibo atômico pelo identificador e pela proposta exata, sem repetir a troca no emulador. Os testes de fila derrubam subprocessos e reabrem o banco; o roteiro nativo reabre a fila antes de despachar, executa o Cable Club em saves fictícios e valida os dois times após continuar o jogo.
 
 Ainda fora das salas normais: integração do worker inteiramente pela rede, armazenamento dos saves canônicos, retomada do convite antes da segunda confirmação, revisão dos efeitos nativos fora da equipe, testes em dois navegadores e autorização para ligar o recurso aos saves atuais.
+
+### Troca com captura real, recusa e desconexão
+
+Use apenas saves descartáveis. Execute os testes com o emulador de link preparado, a ROM local fixada e uma cópia local de QA com um Pokémon capturado no jogo. Não inclua esses arquivos no Git.
+
+- Configure `POKECOOP_LINK_ASSETS`, `POKECOOP_FIRERED_ROM` e `POKECOOP_WILD_CAPTURE_FIXTURE` para os arquivos locais de teste.
+- Rode `node --test --test-concurrency=1 lab/trade-captured-reconnect.test.mjs lab/trade-controller-seats.test.mjs`.
+
+O primeiro teste recria o Cable Club após uma recusa e valida a troca opt-in, o recibo idempotente, a conservação da equipe e as posições originais depois de continuar. O segundo isola os dois controles de um convite: uma desconexão encerra a tentativa e invalida ambos. O módulo não abre conexões, não grava saves e não é chamado pelas rotas normais. Ainda faltam o transporte autenticado ligado à sessão nativa e a integração transacional com o armazenamento de campanha.
