@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PokéCoop | Jogar</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>PokéCoop</h1>
+      <button id="change-rom" type="button" hidden>Trocar ROM</button>
+    </header>
+    <section id="room-panel" aria-label="Sala online">
+      <form id="room-form">
+        <label>Nome <input name="name" maxlength="24" required></label>
+        <label>Código da sala <input name="code" maxlength="16" autocomplete="off"></label>
+        <button type="submit" value="join">Entrar</button>
+        <button type="submit" value="create">Criar sala</button>
+      </form>
+      <div id="room-session" data-checkpoint-ms="15000" hidden>
+        <strong id="room-code"></strong>
+        <button id="room-copy" type="button">Copiar convite</button>
+        <button id="room-save" type="button" disabled>Enviar save à sala</button>
+        <a href="/">Sair da sala</a>
+        <button id="checkpoint-reset" type="button" hidden>Reiniciar do último Save do Menu</button>
+        <p id="checkpoint-status" role="status"></p>
+        <p id="room-players"></p><p id="map-status" role="status"></p>
+      </div>
+      <p id="room-status" role="status"></p>
+    </section>
+    <section class="screen" aria-label="Área de jogo">
+      <div id="game" hidden></div>
+      <form id="rom-form">
+        <label for="rom">Selecione sua ROM de Game Boy Advance</label>
+        <input id="rom" type="file" accept=".gba" required>
+        <button type="submit">Carregar jogo</button>
+      </form>
+    </section>
+    <section id="interaction-panel" hidden aria-labelledby="interaction-title">
+      <h2 id="interaction-title">Convites da sala</h2>
+      <label>Jogador <select name="interaction-player"></select></label>
+      <label>Atividade <select name="interaction-mode">
+        <option value="trade">Troca</option>
+        <option value="duel">Duelo amistoso 1v1</option>
+        <option value="npc-duo">NPC em dupla 2v2</option>
+      </select></label>
+      <button type="button" data-invite disabled>Convidar</button>
+      <p role="status"></p>
+      <div data-actions hidden>
+        <button type="button" data-reply="accept">Aceitar</button>
+        <button type="button" data-reply="decline">Recusar</button>
+        <button type="button" data-reply="cancel">Cancelar convite</button>
+      </div>
+    </section>
+    <dialog id="trade-dialog" aria-labelledby="trade-title">
+      <h2 id="trade-title">Proposta de troca</h2>
+      <label>Seu Pokémon <select id="trade-team"></select></label>
+      <button id="trade-offer" type="button">Oferecer</button>
+      <p id="trade-summary" role="status"></p>
+      <p>Esta confirmação registra a proposta. A transferência ainda está em desenvolvimento.</p>
+      <button id="trade-confirm" type="button">Confirmar proposta</button>
+      <button id="trade-cancel" type="button">Cancelar</button>
+    </dialog>
+    <details id="story-panel" open hidden>
+      <summary>História da sala</summary>
+      <p id="story-milestone"></p>
+      <p>Escolha uma Pokébola no laboratório para reservar seu inicial. Você também pode reservar pelo painel.</p>
+      <button type="button" data-starter="bulbasaur" data-label="Bulbasaur">Bulbasaur</button>
+      <button type="button" data-starter="charmander" data-label="Charmander">Charmander</button>
+      <button type="button" data-starter="squirtle" data-label="Squirtle">Squirtle</button>
+      <p id="story-status" role="status"></p>
+    </details>
+    <details id="party-panel" open hidden>
+      <summary>Jornada juntos</summary>
+      <div id="party-members"></div>
+      <ol id="party-feed" aria-label="Eventos recentes"></ol>
+    </details>
+    <p id="status" role="status">Selecione um arquivo .gba para jogar neste navegador.</p>
+  </main>
+</body>
+</html>
+
+
+
+
+

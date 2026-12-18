@@ -1,0 +1,227 @@
+import { createServer } from "node:http";
+import { createStoryStore } from "./story-server.mjs";
+import { attachMapSocket } from "./map-server.mjs";
+import { checkpointRoute } from "./checkpoint-server.mjs";
+import { nativeRom } from "./native-profile.js";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const root = process.env.ROOM_DATA || "/data";
+await mkdir(root, { recursive: true });
+const assets = new Map(
+  await Promise.all(
+    [
+      ["/", "index.html", "text/html"],
+      ["/style.css", "style.css", "text/css"],
+      ["/app.js", "app.js", "text/javascript"],
+      ["/native-profile.js", "native-profile.js", "text/javascript"],
+      ["/map.js", "map.js", "text/javascript"],
+      ["/invitations.js", "invitations.js", "text/javascript"],
+      ["/rooms.js", "rooms.js", "text/javascript"],
+      ["/checkpoint.js", "checkpoint.js", "text/javascript"],
+      ["/checkpoint-format.js", "checkpoint-format.js", "text/javascript"],
+      ["/party.js", "party.js", "text/javascript"],
+      ...["sha2.js", "_md.js", "_u64.js", "utils.js"].map((file) => [
+        "/vendor/" + file,
+        "node_modules/@noble/hashes/" + file,
+        "text/javascript",
+      ]),
+    ].map(async ([url, file, type]) => [
+      url,
+      { data: await readFile(file), type },
+    ]),
+  ),
+);
+const presence = new Map();
+const writes = new Set();
+const token = () => randomBytes(24).toString("hex");
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+function reply(res, code, data) {
+  res.writeHead(code, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function body(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit)
+      throw Object.assign(new Error("Arquivo grande demais."), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readOptional(path) {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  }
+}
+
+const rom = await readOptional("/roms/pokefirered-speedchoice-coop.gba");
+const defaultRom = rom && hash(rom) === nativeRom ? rom : null;
+if (rom && !defaultRom) console.error("ROM da sala: SHA-256 incompatível.");
+
+setInterval(() => {
+  const cutoff = Date.now() - 15000;
+  for (const [key, player] of presence)
+    if (player.seen < cutoff) presence.delete(key);
+}, 5000).unref();
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/api/rom/default" && req.method === "GET") {
+      const code = url.searchParams.get("room") || "";
+      const secret = /^Bearer ([a-f0-9]{48})$/.exec(
+        req.headers.authorization || "",
+      )?.[1];
+      if (
+        !/^[a-f0-9]{16}$/.test(code) ||
+        !secret ||
+        !(await readOptional(join(root, code, hash(secret) + ".json")))
+      ) {
+        return reply(res, 401, { error: "Entre na sala para baixar a ROM." });
+      }
+      if (!defaultRom)
+        return reply(res, 503, {
+          error: "ROM coop indisponível. Selecione a ROM manualmente.",
+        });
+      const etag = '"' + nativeRom + '"';
+      const headers = {
+        ETag: etag,
+        "Cache-Control": "private, no-cache",
+        Vary: "Authorization",
+      };
+      if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      res.writeHead(200, {
+        ...headers,
+        "Content-Type": "application/octet-stream",
+        "Content-Length": defaultRom.length,
+      });
+      return res.end(defaultRom);
+    }
+    const asset = assets.get(url.pathname);
+    if (req.method === "GET" && asset) {
+      res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8" });
+      return res.end(asset.data);
+    }
+
+    const route =
+      /^\/api\/rooms\/([a-f0-9]{16})\/(join|presence|save|checkpoint)(?:\/([a-f0-9]{64}))?$/.exec(
+        url.pathname,
+      );
+    if (url.pathname === "/api/rooms" && req.method === "POST") {
+      const code = randomBytes(8).toString("hex");
+      await mkdir(join(root, code));
+      return reply(res, 201, { code });
+    }
+    if (!route) return reply(res, 404, { error: "Página indisponível." });
+    const [, code, action, rom] = route;
+    const folder = join(root, code);
+    if (action === "join" && req.method === "POST") {
+      let data;
+      try {
+        data = JSON.parse(await body(req, 1024));
+      } catch (error) {
+        if (error.status) throw error;
+        return reply(res, 400, { error: "Nome inválido." });
+      }
+      const name =
+        typeof data?.name === "string" ? data.name.trim().slice(0, 24) : "";
+      if (!name) return reply(res, 400, { error: "Informe seu nome." });
+      const secret = token();
+      const id = hash(secret);
+      try {
+        await writeFile(join(folder, id + ".json"), JSON.stringify({ name }), {
+          flag: "wx",
+        });
+      } catch (error) {
+        if (error.code === "ENOENT")
+          return reply(res, 404, { error: "Sala não encontrada." });
+        throw error;
+      }
+      return reply(res, 201, { secret });
+    }
+
+    const secret = /^Bearer ([a-f0-9]{48})$/.exec(
+      req.headers.authorization || "",
+    )?.[1];
+    const id = secret && hash(secret);
+    const profile = id && (await readOptional(join(folder, id + ".json")));
+    if (!profile) return reply(res, 401, { error: "Entre na sala novamente." });
+    if (action === "checkpoint" && rom === nativeRom) {
+      return await checkpointRoute({ req, res, folder, id, rom, body, hash, readOptional, reply, writes });
+    }
+    if (action === "presence" && req.method === "POST") {
+      presence.set(code + id, {
+        code,
+        id,
+        name: JSON.parse(profile).name,
+        seen: Date.now(),
+      });
+      return reply(res, 200, {
+        players: Array.from(presence.values())
+          .filter((p) => p.code === code && Date.now() - p.seen < 15000)
+          .map((p) => p.name),
+      });
+    }
+
+    if (action === "save" && rom) {
+      const path = join(folder, id + "-" + rom + ".sav");
+      if (req.method === "GET") {
+        const save = await readOptional(path);
+        if (!save) return reply(res, 404, { error: "Sem save na sala." });
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          ETag: '"' + hash(save) + '"',
+          "Cache-Control": "no-store",
+        });
+        return res.end(save);
+      }
+      if (req.method === "PUT") {
+        const save = await body(req, 512 * 1024);
+        if (!save.length) return reply(res, 400, { error: "Save vazio." });
+        if (writes.has(path))
+          return reply(res, 409, { error: "O save está sendo atualizado." });
+        writes.add(path);
+        try {
+          const current = await readOptional(path);
+          const revision = current ? '"' + hash(current) + '"' : "none";
+          if (req.headers["if-match"] !== revision)
+            return reply(res, 409, { error: "O save mudou em outra sessão." });
+          await writeFile(path + ".tmp", save);
+          await rename(path + ".tmp", path);
+          return reply(res, 200, { revision: '"' + hash(save) + '"' });
+        } finally {
+          writes.delete(path);
+        }
+      }
+    }
+    return reply(res, 405, { error: "Operação indisponível." });
+  } catch (error) {
+    if (!error.status) console.error(error);
+    if (!res.headersSent)
+      reply(res, error.status || 500, {
+        error: error.status ? error.message : "Erro no servidor.",
+      });
+  }
+});
+attachMapSocket(server, async (code, secret) => {
+  const id = hash(secret);
+  const profile = await readOptional(join(root, code, id + ".json"));
+  return profile && { id, name: JSON.parse(profile).name };
+}, createStoryStore(root));
+server.listen(80, "0.0.0.0");

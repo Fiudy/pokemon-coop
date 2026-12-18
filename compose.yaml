@@ -1,0 +1,11 @@
+﻿services:
+  web:
+    build: .
+    ports:
+      - "8080:80"
+    volumes:
+      - room-data:/data
+      - ./roms:/roms:ro
+    restart: unless-stopped
+volumes:
+  room-data:

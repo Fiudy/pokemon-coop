@@ -1,0 +1,12 @@
+FROM devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+RUN apt-get update -qq && apt-get install -y --no-install-recommends git unzip libpng-dev python3 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN git clone https://github.com/pret/agbcc.git && \
+    git -C agbcc checkout da598c1d918402c42c0c0d7128ba14567f3175e9 && \
+    cd agbcc && sh build.sh
+COPY speedchoice /usr/local/share/speedchoice
+COPY build-speedchoice.sh /usr/local/bin/build-speedchoice
+ENTRYPOINT ["sh", "/usr/local/bin/build-speedchoice"]
+
+

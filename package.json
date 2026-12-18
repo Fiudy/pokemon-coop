@@ -1,0 +1,1 @@
+{"name":"pokecoop","private":true,"type":"module","dependencies":{"@noble/hashes":"2.5.0","ws":"8.23.3"}}
