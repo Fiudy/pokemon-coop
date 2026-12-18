@@ -130,3 +130,11 @@ Para validar o save em uma sala descartável:
 5. Compare o save do outro jogador antes e depois. Abrir em outro perfil ou alternar localhost/IP pode criar outra identidade; isso não mede perda de progresso.
 
 Evidência: `lab/campaign-http-resume.test.mjs` verifica persistência e isolamento de save/checkpoint após novo processo do servidor; `lab/native-resume.test.mjs` verifica o menu nativo e retorno ao ponto persistido. Os testes de frontend cobrem captura de altura, validação exata da posição e mutação de SRAM durante um envio em andamento. Não trate nenhum desses testes como validação da LAN em dois computadores.
+
+## Troca do Cable Club: consentimento e verificação em laboratório
+
+A autorização exige que os dois participantes confirmem a mesma proposta, incluindo sala, ROM, os dois slots escolhidos e as revisões dos saves. Trocar a oferta, gravar um save novo ou remover o Pokémon invalida as confirmações antigas. Recuperar a autorização em memória não substitui guardar o comando antes de iniciar um worker na versão integrada.
+
+A checagem dos exports exige uma geração válida mais recente nos dois saves, os mesmos treinadores, os Pokémon recebidos nos slots autorizados e nenhum Pokémon adicional removido ou duplicado. Os registros dos Pokémon não escolhidos não podem mudar. Para os escolhidos, a regra aceita apenas a amizade redefinida em 70 pelo [FireRed durante a troca](https://github.com/pret/pokefirered/blob/master/src/trade_scene.c#L1003-L1028). O piloto não aceita ovos, correio ou evolução por troca. A prova de gravação usa transação SQLite única, compara as duas revisões anteriores e permite consultar a mesma conclusão sem reaplicar a troca.
+
+Essas funções permanecem fora das rotas ativas. Para integrar com a campanha, ainda é necessário vincular as duas autoridades de sala às revisões do storage, validar outros efeitos nativos do jogo (por exemplo, a Pokédex) e migrar em conjunto os leitores e gravadores existentes do save.

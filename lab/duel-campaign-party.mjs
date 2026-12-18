@@ -28,7 +28,7 @@ function readSlot(save, bank) {
     offsets[section] = offset;
     counter = generation;
   }
-  return { counter, partySection: offsets[1] };
+  return { counter, playerSection: offsets[0], partySection: offsets[1] };
 }
 
 function readPartyRecord(save, offset) {
@@ -44,7 +44,7 @@ function readPartyRecord(save, offset) {
   return data;
 }
 
-export function copyCampaignParty(input) {
+export function readCampaignPartySnapshot(input) {
   if (!(input instanceof Uint8Array) || input.byteLength !== 0x20000) {
     throw new Error('Expected a 128 KiB raw FireRed FLASH save');
   }
@@ -62,7 +62,11 @@ export function copyCampaignParty(input) {
   if (!monsters.some(mon => !(mon[0x13] & 4) && mon.readUInt16LE(0x56) > 0)) {
     throw new Error('The campaign party has no Pokémon able to battle');
   }
-  return monsters;
+  return { party:monsters, trainer:save.readUInt32LE(latest.playerSection+0x0a), generation:latest.counter };
+}
+
+export function copyCampaignParty(input) {
+  return readCampaignPartySnapshot(input).party;
 }
 
 // Never use this disposable arena save as an output to campaign storage.
