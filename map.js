@@ -137,6 +137,9 @@ function render(layer, screen, local, players, native) {
   for (const peer of players.values()) {
     if (peer.mapGroup !== local.mapGroup || peer.mapNum !== local.mapNum)
       continue;
+    // Match native interaction: elevation zero connects levels.
+    if (peer.elevation && local.elevation && peer.elevation !== local.elevation)
+      continue;
     const x = local.screenX + (peer.x - local.x) * 16;
     const y = local.screenY + (peer.y - local.y) * 16;
     if (x < 0 || x >= 240 || y < 0 || y >= 160) continue;
