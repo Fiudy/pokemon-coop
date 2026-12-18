@@ -29,6 +29,7 @@
           </div>
         </div>
         <p id="compact-status" role="status"></p>
+        <p id="room-first-nudge" hidden>É sua primeira vez nesta sala? <a href="#room-name">Informe seu nome para entrar</a>.</p>
         <div class="screen" aria-label="Tela do jogo">
           <div id="game" hidden></div>
           <form id="rom-form" class="rom-setup">
@@ -48,17 +49,19 @@
         <details id="room-panel" class="rail-panel">
           <summary>Sala e progresso</summary>
           <form id="room-form">
-            <label>Nome <input name="name" maxlength="24" required></label>
-            <label>Código da sala <input name="code" maxlength="16" autocomplete="off"></label>
+            <label>Nome <input id="room-name" name="name" maxlength="24" required></label>
+            <label id="room-code-field">Código da sala <input name="code" maxlength="16" autocomplete="off"></label>
             <div class="action-row">
-              <button type="submit" value="join">Entrar</button>
-              <button type="submit" value="create">Criar sala</button>
+              <button id="room-join" type="submit" value="join">Entrar</button>
+              <button id="room-create" type="submit" value="create">Criar sala</button>
+              <a id="room-switch" href="/?lobby=1" hidden>Escolher outra sala</a>
             </div>
           </form>
           <div id="room-session" data-checkpoint-ms="15000" hidden>
             <div class="room-identity">
               <strong id="room-code"></strong>
-              <p id="room-players"></p>
+              <p id="room-players" aria-describedby="lobby-presence-note"></p>
+              <p id="lobby-presence-note">O lobby inclui quem ainda não abriu o jogo. A presença no mapa aparece abaixo.</p>
               <p id="map-status" role="status"></p>
             </div>
             <div class="room-progress" role="group" aria-labelledby="room-progress-title">
@@ -67,7 +70,7 @@
               <div class="room-progress-actions">
                 <button id="room-save" type="button" aria-describedby="room-save-help" disabled>Sincronizar save do jogo</button>
                 <button id="room-copy" type="button">Copiar convite</button>
-                <a href="/" aria-describedby="room-save-help">Sair da sala</a>
+                <a id="room-exit" href="/?lobby=1" aria-describedby="room-save-help">Sair para o lobby</a>
               </div>
               <button id="checkpoint-reset" type="button" hidden>Descartar retomada automática e abrir o save do jogo</button>
               <p id="checkpoint-status" role="status"></p>

@@ -12,6 +12,11 @@ import { join } from "node:path";
 
 const root = process.env.ROOM_DATA || "/data";
 await mkdir(root, { recursive: true });
+const validRoomCode = code => typeof code === "string" && code.length === 16 && /^[a-f0-9]{16}$/.test(code);
+const configuredRoom = process.env.POKECOOP_DEFAULT_ROOM;
+const defaultRoom = validRoomCode(configuredRoom) ? configuredRoom : null;
+if (defaultRoom) await mkdir(join(root, defaultRoom), { recursive: true });
+else if (configuredRoom) console.warn("POKECOOP_DEFAULT_ROOM inválida; usando a tela de salas.");
 const assets = new Map(
   await Promise.all(
     [
@@ -90,6 +95,14 @@ setInterval(() => {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
+    if (defaultRoom && req.method === "GET" && url.pathname === "/" &&
+        url.searchParams.get("lobby") !== "1" && !validRoomCode(url.searchParams.get("sala"))) {
+      const params = new URLSearchParams({ sala: defaultRoom });
+      if (url.searchParams.get("rom") === "manual") params.set("rom", "manual");
+      if (url.searchParams.get("janela") === "compacta") params.set("janela", "compacta");
+      res.writeHead(302, { Location: "/?" + params.toString(), "Cache-Control": "no-store" });
+      return res.end();
+    }
     if (url.pathname === "/duel" && req.method === "GET" && duelPage) {
       res.writeHead(200, {"Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "Referrer-Policy":"no-referrer"});
       res.end(duelPage);

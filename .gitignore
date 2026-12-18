@@ -1,4 +1,6 @@
 node_modules/
+.env
+.env.local
 roms/
 
 link-spike-assets/

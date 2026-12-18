@@ -1,11 +1,17 @@
-﻿# PokéCoop
+# PokéCoop
 
 Execute `docker compose up --build -d` e abra http://localhost:8080.
+
+## Sala fixa para jogar em LAN
+
+Configure uma vez no arquivo local `.env`: `POKECOOP_DEFAULT_ROOM=` seguido do código de 16 caracteres da sala atual (o valor que aparece depois de `sala=` no link anterior). Use o código existente para preservar as campanhas; a configuração não move nem apaga saves. Para um servidor novo, pode usar um código novo com 16 dígitos hexadecimais. Depois de iniciar o Compose com essa configuração, abrir o endereço sem `?sala=` leva automaticamente à sala fixa. Na primeira visita, o jogador só precisa informar seu nome e entrar. As próximas visitas reaproveitam sua identidade no mesmo perfil **e no mesmo endereço**: alternar entre `localhost` e o IP da rede no mesmo PC separa os dados locais do navegador.
+
+O convidado abre `http://IP-DO-HOST:8080/` do próprio computador; `localhost` só aponta para quem hospeda. Para gerenciar outra sala, use `/?lobby=1` ou abra diretamente um link de sala específico. Estar no lobby não basta para ver o avatar: iniciem a ROM Coop e estejam no mesmo mapa.
 
 ## Jogar em uma sala
 
 1. Informe seu nome e clique em **Criar sala**. Compartilhe o convite com os amigos.
-2. Cada jogador abre o convite e informa seu nome. O jogo baixa e inicia a ROM da sala automaticamente. Use **Trocar ROM** para carregar outro arquivo manualmente.
+2. Cada jogador abre o convite e informa seu nome. Use **Jogar na sala** ou **Janela compacta** para baixar e iniciar a ROM da sala. Use **Trocar ROM** para carregar outro arquivo manualmente.
 3. Salve pelo menu do jogo. A sala envia alterações periodicamente e permite envio manual em **Enviar save à sala**.
 4. Para retomar, abra a mesma sala no mesmo perfil do navegador e carregue a mesma ROM. A identidade do jogador é guardada no navegador e os saves ficam no volume Docker `room-data`.
 
