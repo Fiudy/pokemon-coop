@@ -66,3 +66,30 @@ Aguarde o endereço ser impresso, abra duas abas e use **Z** para escolher FIGHT
 **Verificado:** o roteiro original mostrou o link 2P, abriu o duelo com os dois Pokémon, aceitou ações independentes e registrou dano. O teste verificou queda de HP de BLAIR de 18 para 0, retorno dos dois ao campo e SHA idêntico da ROM. Nas duas abas foram conferidos os menus reais, com Pikachu no P1 e Jigglypuff no P2, e a pausa ao fechar a segunda aba. Não validei toda a luta clicando nos dois navegadores: o combate completo é exercitado pelo teste automatizado do núcleo. Ainda não há integração com convites, saves reais ou dispositivos físicos diferentes.
 
 **Referência adicional aplicada:** [pret/pokefirered](https://github.com/pret/pokefirered) forneceu a descrição dos setores/checksums, estrutura de party, sequência de Cable Club e posições do Colosseum. Não há código do jogo, binário nem save importado neste PR.
+
+## Piloto pelo convite da sala
+
+O piloto fica **desligado por padrão**. Na revisão nativa, com um servidor de QA separado e o recurso ligado, dois membros da mesma sala podem enviar e aceitar **Duelo amistoso 1v1**. O aceite mostra **Abrir duelo de treino** para cada um; as vagas são reservadas para quem recebeu o link, inclusive se o convidado abrir antes do anfitrião. A URL identifica apenas a partida descartável, não a conta da sala. Não compartilhe o link individual.
+
+O worker só inicia quando os dois entram. Enquanto prepara o FireRed, a campanha continua respondendo em paralelo. Uma queda pausa o jogo, zera as teclas e guarda a mesma vaga por 30 segundos. Há limite de um duelo simultâneo por processo e nenhuma pontuação, alteração de ROM ou gravação em saves da campanha. A tela usa o FireRed original da revisão testada, mas ALEX e BLAIR são personagens fictícios.
+
+Para reproduzir, use a pasta de artefatos e a ROM local já configuradas acima. Inicie em loopback, com outro diretório de sessões, sem interromper o app principal:
+
+```powershell
+$env:ROOM_DATA = Join-Path $env:TEMP ("pokecoop-qa-" + [guid]::NewGuid().ToString("N"))
+$env:HOST = "127.0.0.1"
+$env:PORT = "8086"
+$env:ROOM_ROM_FILE = $env:POKECOOP_FIRERED_ROM
+$env:POKECOOP_DUEL_ASSETS = $env:POKECOOP_LINK_ASSETS
+node server.mjs
+```
+
+No teste manual, use dois perfis de navegador para a sala (abas do mesmo perfil compartilham a identidade da campanha). Não aponte ROOM_DATA para /data nem exponha o piloto à internet. O teste integrado automatizado cria duas identidades independentes, aceita o convite pelo WebSocket real, recebe imagem dos dois lados, derruba e reconecta o segundo cliente e compara os saves fictícios antes/depois. A prova física em duas máquinas ainda é pendente.
+
+### Referências novas aplicadas ou avaliadas
+
+- [Colyseus](https://github.com/colyseus/docs/blob/master/pages/room/reconnection.mdx): usei o padrão de reservar a vaga durante uma janela de reconexão e não deixar um espectador tomar o controle.
+- [boardgame.io](https://github.com/boardgameio/boardgame.io/blob/main/docs/documentation/api/Lobby.md): usei como referência para credencial separada por jogador, emitida depois do aceite e nunca divulgada no estado público.
+- [ws](https://github.com/websockets/ws#how-to-detect-and-close-broken-connections): dependência já existente e reaproveitada; ping/pong identifica quedas sem fechamento limpo. Frames atrasados são descartados quando o socket tem dados na fila.
+- [Pion WebRTC](https://github.com/pion/webrtc/tree/main/examples/play-from-disk): avaliado como opção para vídeo comprimido e Internet. Não foi integrado: o piloto mantém a mesma origem, o WebSocket existente e execução local.
+- **Skills:** Brainstorming e Writing Plans para delimitar treino vs. campanha; Test-Driven Development para vaga, aceite e reconexão; Systematic Debugging para corrigir a limpeza do temporizador; Verification Before Completion para rodar integração real e preservar saves byte a byte.

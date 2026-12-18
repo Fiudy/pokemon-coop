@@ -10,6 +10,12 @@ export function showInvitations(send) {
   const kind = panel.querySelector('[name=interaction-mode]');
   const start = panel.querySelector('[data-invite]');
   const actions = panel.querySelector('[data-actions]');
+  const duelLink = document.createElement('a');
+  duelLink.hidden = true;
+  duelLink.target = '_blank';
+  duelLink.rel = 'noopener noreferrer';
+  duelLink.textContent = 'Abrir duelo de treino';
+  status.after(duelLink);
   const players = new Map();
   let me;
   let active;
@@ -55,6 +61,8 @@ export function showInvitations(send) {
       dialog.close();
       players.clear();
       actions.hidden = true;
+      duelLink.hidden = true;
+      duelLink.removeAttribute('href');
       panel.hidden = !id;
       for (const player of party) players.set(player.playerId, player.nickname);
       renderPlayers();
@@ -89,6 +97,8 @@ export function showInvitations(send) {
         return;
       }
       if (event.status === 'pending') {
+        duelLink.hidden = true;
+        duelLink.removeAttribute('href');
         active = event;
         status.textContent = labels[event.mode] + (event.trainer ? " · " + event.trainer : "") + (event.incoming ? ' · convite de ' : ' · convite enviado a ') + event.nickname;
         actions.hidden = false;
@@ -105,12 +115,18 @@ export function showInvitations(send) {
         status.textContent = {
           trade_open: 'Troca aberta. Selecione sua oferta.',
           trade_agreed: 'Os dois confirmaram a proposta. Os Pokémon continuam nos times de origem.',
+          duel_ready: 'Duelo de treino aceito. Abra o jogo em outra aba; os saves da campanha ficam intactos.',
+          duel_busy: 'Já existe um duelo de treino em andamento. Tente novamente quando terminar.',
           accepted: 'Convite aceito. A integração com o jogo ainda está em desenvolvimento.',
           expired: 'O convite expirou.',
           declined: 'Convite recusado.',
           cancelled: 'Convite cancelado.',
           disconnected: 'O outro jogador se desconectou.',
         }[event.status];
+        if (event.status === 'duel_ready' && /^\/duel#[a-f0-9]{48}$/.test(event.duelUrl || '')) {
+          duelLink.href = event.duelUrl;
+          duelLink.hidden = false;
+        }
       }
       renderPlayers();
     },
