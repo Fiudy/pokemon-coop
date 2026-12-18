@@ -7,14 +7,16 @@ nao ganham marcadores nesta previa.
 
 Somente participantes ativos com a mesma ROM na mesma sala aparecem.
 Kanto usa o centro da secao nativa, nao a coordenada exata dentro de um
-predio. O vermelho do jogador local continua nativo. Na mesma cidade, ponto
-turquesa indica um parceiro ate seis passos de distancia na mesma area e
-piso; anel ambar indica um parceiro mais longe ou numa area/piso diferente.
-Dois sinais podem aparecer lado a lado para parceiros distintos.
+predio. O retrato original do jogador local nao muda. Cada parceiro usa o retrato
+nativo do treinador ou treinadora do save. Um pequeno selo ciano separa o
+parceiro do jogador local, e o selo ambar indica mesma cidade, mas longe
+ou em outra area/piso. Na mesma area e no mesmo piso, ate seis passos sao
+considerados perto. Sem dado de aparencia valido, um icone neutro substitui
+o retrato.
 
 A interface antiga ocupa os primeiros 288 bytes do mailbox e nao muda.
-A previa de 304 bytes acrescenta a assinatura MAP1, oito secoes regionais
-e os dois bits de proximidade. O perfil exato e gerado com a ROM local e
+A previa de 316 bytes acrescenta a assinatura MAP1, oito secoes regionais
+os dois bits de proximidade e o tipo de retrato informado pelo jogo. O perfil exato e gerado com a ROM local e
 o ELF correspondente:
 
     node lab/native-profile-tool.mjs <rom.gba> <rom.sym> --town-map

@@ -2,7 +2,7 @@
 export const UX_V1_MAGIC=0x31585550;
 export const UX_V1_BYTES=288;
 export const TOWN_MAP_MAGIC=0x3150414d;
-export const TOWN_MAP_BYTES=304;
+export const TOWN_MAP_BYTES=316;
 export const isKantoMapSection=section=>Number.isInteger(section)&&section>=0x58&&section<=0x8e;
 
 export function hasNativeTownMap(view) {
@@ -12,22 +12,37 @@ export function hasNativeTownMap(view) {
 
 export function writeNativeTownMap(view,peers,local) {
   if(!hasNativeTownMap(view))return false;
-  const sections=new Set();
-  let nearbyOrFar=0;
+  const sections=new Map();
+  let nearbyOrFar=0, nearGender=0xff, farGender=0xff;
   const localSection=local?.regionSection;
   const localInCity=isKantoMapSection(localSection)&&localSection<=0x62;
   for(const peer of peers) {
     if(peer.inBattle || !isKantoMapSection(peer.regionSection))continue;
-    if(sections.size<8)sections.add(peer.regionSection);
+    const gender=peer.gender===0||peer.gender===1 ? peer.gender : 0xff;
+    if (sections.has(peer.regionSection)) {
+      if (sections.get(peer.regionSection)===0xff)sections.set(peer.regionSection,gender);
+    } else if (sections.size<8)sections.set(peer.regionSection,gender);
     if(!localInCity || peer.regionSection!==localSection)continue;
     const sameArea=peer.mapGroup===local.mapGroup && peer.mapNum===local.mapNum &&
       (peer.elevation===local.elevation || peer.elevation===0 || local.elevation===0);
     const distance=Math.abs(peer.x-local.x)+Math.abs(peer.y-local.y);
-    nearbyOrFar|=sameArea&&distance<=6?1:2;
+    if (sameArea&&distance<=6) {
+      nearbyOrFar|=1;
+      if(nearGender===0xff)nearGender=gender;
+    } else {
+      nearbyOrFar|=2;
+      if(farGender===0xff)farGender=gender;
+    }
   }
-  const markers=(nearbyOrFar && !sections.has(localSection) ? [localSection,...sections] : [...sections]).slice(0,8);
-  for(let i=0;i<8;i++)view.setUint8(292+i,markers[i]??0xff);
+  const markers=[...sections];
+  if(nearbyOrFar && !sections.has(localSection))markers.unshift([localSection, nearGender!==0xff ? nearGender : farGender]);
+  for(let i=0;i<8;i++) {
+    view.setUint8(292+i,markers[i]?.[0]??0xff);
+    view.setUint8(304+i,markers[i]?.[1]??0xff);
+  }
   view.setUint8(300,nearbyOrFar);
+  view.setUint8(312,nearGender);
+  view.setUint8(313,farGender);
   return true;
 }
 

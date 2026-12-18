@@ -432,6 +432,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     };
   }
   let checkpointSample;
+  let townMapOrigin;
   let ready = false;
   let stopped = false;
 
@@ -526,9 +527,16 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       const bytes = manager.getState();
       const previousLocal = local;
       local = readMapState(bytes, rom, partyDue);
-      if (ready && local.townMap) native?.updateTownMap(peers,lastMap);
-      // Clear remote sprites on entry without changing the campaign's story mailbox.
-      if (local.recap && !previousLocal?.recap) native?.update(lastMap ?? previousLocal, new Map());
+      // Keep the last verified field origin through Bag/menu transitions. The
+      // overworld fallback clears separately so the player is not a ghost.
+      if (local.active && local.regionSection!==undefined) townMapOrigin = {...local};
+      if (ready && local.townMap) native?.updateTownMap(peers,townMapOrigin);
+      // Clear cached positions on recap without changing the story mailbox.
+      if (local.recap && !previousLocal?.recap) {
+        townMapOrigin = undefined;
+        native?.updateTownMap(new Map());
+        native?.update(lastMap ?? previousLocal, new Map());
+      }
       const signal = local.recap ? undefined : native?.update(
         previousLocal, peers, mailboxStory(), incomingInvite, feedback,
       );

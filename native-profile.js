@@ -61,27 +61,27 @@ const expeditionSymbols = Object.freeze({
   whiteoutHealScript: 0x081aa240,
   fieldPoisonScript: 0x081aa2a6,
 });
-export const townMapNativeRom = 'b9ece8c078cbe6114415d496d355b8c27a205cbc97077a31df85006fef5642fe';
+export const townMapNativeRom = '8033e2a5da5202ec99a94cde329e7ec5853ffcbb6c0fdda729d50fe800a74f89';
 const townMapSymbols = Object.freeze({
   ...expeditionSymbols,
-  avatar: 0x02037220,
-  objects: 0x02036fe0,
-  whiteoutHealTask: 0x080800e4,
-  whiteoutHealScript: 0x081aa77c,
-  fieldPoisonScript: 0x081aa7e2,
-  menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x0807959c, 0x08079824]),
-  mapHeader: 0x02036fa4,
-  paletteFade: 0x02037c60,
-  questLogState: 0x0203afbe,
-  startMenuTask: 0x0806fe78,
-  townMap: 0x080c1544,
+  avatar: 0x0203722c,
+  objects: 0x02036fec,
+  whiteoutHealTask: 0x08080108,
+  whiteoutHealScript: 0x081aaa78,
+  fieldPoisonScript: 0x081aaade,
+  menus: Object.freeze([0x0800c2e8, 0x0800c314, 0x0800c320, 0x080795c0, 0x08079848]),
+  mapHeader: 0x02036fb0,
+  paletteFade: 0x02037c6c,
+  questLogState: 0x0203afe2,
+  startMenuTask: 0x0806fe9c,
+  townMap: 0x080c1568,
 });
 const nativeProfiles = new Map([
   [nativeRom, Object.freeze({symbols:nativeSymbols,mailboxBytes:164})],
   [previewNativeRom, Object.freeze({symbols:previewSymbols,mailboxBytes:288})],
   [journeyNativeRom, Object.freeze({symbols:journeySymbols,mailboxBytes:288})],
   [expeditionNativeRom, Object.freeze({symbols:expeditionSymbols,mailboxBytes:288})],
-  [townMapNativeRom, Object.freeze({symbols:townMapSymbols,mailboxBytes:304})],
+  [townMapNativeRom, Object.freeze({symbols:townMapSymbols,mailboxBytes:316})],
 ]);
 export function nativeProfileFor(rom) { return nativeProfiles.get(rom); }
 export function isNativeRom(rom) { return nativeProfiles.has(rom); }

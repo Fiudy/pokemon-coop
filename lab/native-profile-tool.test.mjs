@@ -41,10 +41,10 @@ test('refuses missing symbols and reversed recovery bounds',()=>{
  assert.throws(()=>buildNativeProfile(bytes,text.replace('0203af0e','0303af0e')),/gQuestLogState/);
  assert.throws(()=>buildNativeProfile(bytes,text.replace('081a9924','081a9800')),/recupera/i);
 });
-test('opts into the 304-byte native Town Map only with an exact Thumb callback',()=>{
+test('opts into the 316-byte native Town Map only with an exact Thumb callback',()=>{
  const nativeText=text+'\n0800d001 T CB2_RegionMap';
  const feature=buildNativeProfile(bytes,nativeText,{townMap:true});
- assert.equal(feature.mailboxBytes,304);
+ assert.equal(feature.mailboxBytes,316);
  assert.equal(feature.symbols.townMap,0x0800d000);
  assert.equal(buildNativeProfile(bytes,nativeText,{ux:true}).mailboxBytes,288);
  assert.equal(buildNativeProfile(bytes,nativeText,{ux:true}).symbols.townMap,undefined);
