@@ -92,6 +92,42 @@ test('arena failure returns the player immediately and broadcasts the cancellati
   assert.deepEqual(sent.at(-1),event('cancel'));
 });
 
+test('browser refusing to construct the arena socket fails without a stuck campaign',async()=>{
+  const sent=[],closed=[],released=[];
+  class RefusedSocket {
+    constructor(){throw new DOMException('blocked browser policy','SecurityError');}
+  }
+  let client;
+  let transport;
+  client=createCampaignDuelClient({
+    hold:()=>({revision,release:()=>released.push(1)}),
+    send:x=>{sent.push(x);return true;},
+    notify(){},
+    surface:{
+      open(admission){
+        try {
+          transport=connectCampaignArena({room:{code:'c'.repeat(16),secret:'d'.repeat(48)},admission,
+            location:{href:'https://pokecoop.test/'},WebSocket:RefusedSocket,onState(){},onFrame(){},
+            onEnd:event=>client.arenaEnded(event.reason)});
+        } catch {
+          // Surface's fallback keeps its feedback visible; it cannot release the
+          // held campaign unless the client hears the terminal arena signal.
+        }
+        return true;
+      },
+      close(){closed.push(1);transport?.close();},
+    },
+  });
+  client.receive(event('prepare'));
+  await flush();
+  client.receive(event('open',{ticket}));
+  await flush();
+  assert.equal(client.active,false);
+  assert.deepEqual(closed,[1]);
+  assert.deepEqual(released,[1]);
+  assert.deepEqual(sent.at(-1),event('cancel'));
+});
+
 test('transport uses exact origin; room credentials never appear in the URL or renderer',()=>{
   class FakeSocket extends EventTarget {
     constructor(url){super();this.url=String(url);this.sent=[];this.readyState=1;FakeSocket.latest=this;}

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import test from 'node:test';
 import {WebSocket} from 'ws';
 import {nativeRom} from '../native-profile.js';
 import {speedchoice} from '../map.js';
 import {buildTradeSave} from './trade-replay.mjs';
+import {buildDuelSave} from './duel-fixture.mjs';
 
 const assets=process.env.POKECOOP_LINK_ASSETS;
 const rom=process.env.POKECOOP_FIRERED_ROM;
@@ -27,9 +29,7 @@ async function until(socket,check,ms=60000){
   });
 }
 
-test('actual server wires an in-game invitation to both real arena streams with untouched campaign saves', {
-  skip:!assets||!rom,timeout:100000,
-},async()=>{
+async function playScenario(ending){
   const root=await mkdtemp(join(tmpdir(),'pokecoop-friendly-http-'));
   const child=spawn(process.execPath,['server.mjs'],{
     cwd:new URL('../',import.meta.url),
@@ -68,7 +68,7 @@ test('actual server wires an in-game invitation to both real arena streams with 
       assert.equal(joined.status,201);
       const {secret}=await joined.json();
       const path='/api/rooms/'+room+'/save/'+speedchoice;
-      const body=buildTradeSave(seat);
+      const body=ending==='finished' ? buildDuelSave(seat) : buildTradeSave(seat);
       const headers={Authorization:'Bearer '+secret};
       const saved=await req(path,{method:'PUT',headers:{...headers,'If-Match':'none'},body});
       assert.equal(saved.status,200);
@@ -111,8 +111,20 @@ test('actual server wires an in-game invitation to both real arena streams with 
     await Promise.all(running);
     await Promise.all(frames);
     const quit=until(gameSockets[1],m=>m.type==='ended');
-    gameSockets[0].send('leave');
-    assert.equal((await quit).reason,'cancelled');
+    if (ending==='finished') {
+      // The two distinct connections drive the actual FireRed menu. A is
+      // released after each press and keeps advancing dialogue after the KO.
+      const ended=quit.then(()=>true);
+      for (let index=0; index<80; index++) {
+        if (gameSockets.some(ws=>ws.readyState!==WebSocket.OPEN)) break;
+        for (const ws of gameSockets) ws.send('1');
+        if (await Promise.race([ended,delay(100,false)])) break;
+        for (const ws of gameSockets) if (ws.readyState===WebSocket.OPEN) ws.send('0');
+        if (await Promise.race([ended,delay(600,false)])) break;
+      }
+    } else if (ending==='campaign_disconnect') gameSockets[0].terminate();
+    else gameSockets[0].send('leave');
+    assert.equal((await quit).reason,ending);
     for(const p of players){
       const restored=await req(p.path,{headers:p.headers});
       assert.equal(restored.headers.get('ETag'),p.revision);
@@ -124,6 +136,19 @@ test('actual server wires an in-game invitation to both real arena streams with 
     if(child.exitCode===null){
       const stopped=once(child,'exit');child.kill();await stopped;
     }
-    await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:125});
+    const temporary=resolve(root);
+    if (dirname(temporary)===resolve(tmpdir()) && basename(temporary).startsWith('pokecoop-friendly-http-')) {
+      await rm(temporary,{recursive:true,force:true,maxRetries:8,retryDelay:125});
+    }
   }
-});
+}
+
+for (const [ending,scenario] of Object.entries({
+  cancelled:'abandons the arena from one seat',
+  campaign_disconnect:'loses one authenticated connection',
+  finished:'wins one native match through separately controlled sockets',
+})) {
+  test('actual campaign duel '+scenario+' without altering either save', {
+    skip:!assets||!rom,timeout:150000,
+  },()=>playScenario(ending));
+}
