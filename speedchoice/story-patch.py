@@ -135,12 +135,11 @@ entries = text[start:end].rstrip()
 count = len(re.findall(r'^\s*\{', entries, flags=re.M))
 assert 0 < count < 255
 menu = '''
-static const u8 sCoopTrade[] = _("Trade invite");
-static const u8 sCoopDuel[] = _("Friendly duel");
-static const u8 sCoopDuo[] = _("NPC duo invite");
-static const u8 sCoopCancel[] = _("Cancel");
+static const u8 sCoopTrade[] = _("Troca indisponivel");
+static const u8 sCoopDuel[] = _("Duelo amistoso");
+static const u8 sCoopCancel[] = _("Cancelar");
 static const struct MenuAction sCoopChoices[] = {
-    { sCoopTrade }, { sCoopDuel }, { sCoopDuo }, { sCoopCancel }
+    { sCoopTrade }, { sCoopDuel }, { sCoopCancel }
 };
 
 '''
@@ -152,10 +151,30 @@ text = lab.read_text(encoding='utf-8')
 text += f"""
 CoopPlayerMenu::
     lock
+    message CoopPlayerNameText
+    waitmessage
     multichoice 0, 0, {count}, 0
-    special CoopSendInteraction
+    compare VAR_RESULT, 0
+    goto_if_eq CoopTradeDisabled
+    compare VAR_RESULT, 1
+    goto_if_ne CoopPlayerMenuDone
+    specialvar VAR_RESULT, CoopSendInteraction
+    compare VAR_RESULT, 0
+    goto_if_ne CoopPlayerMenuDone
+    msgbox CoopDuelAlreadyPendingText, MSGBOX_DEFAULT
+    goto CoopPlayerMenuDone
+CoopTradeDisabled:
+    msgbox CoopTradeDisabledText, MSGBOX_DEFAULT
+CoopPlayerMenuDone:
+    closemessage
     release
     end
+CoopPlayerNameText:
+    .string "Jogador: {{STR_VAR_1}}.$"
+CoopTradeDisabledText:
+    .string "A troca ainda nao esta disponivel.$"
+CoopDuelAlreadyPendingText:
+    .string "Ja existe um convite em aberto.$"
 """
 lab.write_text(text, encoding='utf-8')
 text = specials.read_text(encoding='utf-8')
@@ -209,7 +228,7 @@ CoopIncomingMenu::
     msgbox CoopDuoInvitationText, MSGBOX_YESNO
     goto CoopFinishInvitation
 CoopIncomingTrade:
-    msgbox CoopTradeInvitationText, MSGBOX_YESNO
+    msgbox CoopTradeUnavailableText, MSGBOX_DEFAULT
     goto CoopFinishInvitation
 CoopIncomingDuel:
     msgbox CoopDuelInvitationText, MSGBOX_YESNO
@@ -217,16 +236,55 @@ CoopFinishInvitation:
     special CoopAnswerInvitation
     release
     end
-CoopTradeInvitationText:
-    .string "Accept a trade invitation?$"
+CoopTradeUnavailableText:
+    .string "A troca ainda nao esta disponivel.$"
 CoopDuelInvitationText:
-    .string "Accept a friendly duel?$"
+    .string "Convite de {STR_VAR_1}:\n"
+    .string "duelo amistoso. Aceitar?$"
 CoopDuoInvitationText:
     .string "Accept an NPC duo invitation?$"
+
+CoopDuelFeedbackMenu::
+    lock
+    specialvar VAR_RESULT, CoopDuelFeedbackKind
+    compare VAR_RESULT, 1
+    goto_if_eq CoopDuelFeedbackSent
+    compare VAR_RESULT, 2
+    goto_if_eq CoopDuelFeedbackDeclined
+    compare VAR_RESULT, 3
+    goto_if_eq CoopDuelFeedbackExpired
+    compare VAR_RESULT, 5
+    goto_if_eq CoopDuelFeedbackCancelled
+    msgbox CoopFeedbackUnavailableText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopDuelFeedbackSent:
+    msgbox CoopFeedbackSentText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopDuelFeedbackDeclined:
+    msgbox CoopFeedbackDeclinedText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopDuelFeedbackExpired:
+    msgbox CoopFeedbackExpiredText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopDuelFeedbackCancelled:
+    msgbox CoopFeedbackCancelledText, MSGBOX_DEFAULT
+CoopDuelFeedbackDone:
+    release
+    end
+CoopFeedbackSentText:
+    .string "Convite enviado.$"
+CoopFeedbackDeclinedText:
+    .string "O outro jogador recusou o duelo.$"
+CoopFeedbackExpiredText:
+    .string "O convite expirou.$"
+CoopFeedbackUnavailableText:
+    .string "Duelo indisponivel agora.$"
+CoopFeedbackCancelledText:
+    .string "Convite cancelado.$"
 """
 lab.write_text(text, encoding='utf-8')
 text = specials.read_text(encoding='utf-8')
-text = text.replace('gSpecialsEnd::', '\tdef_special CoopInvitationMode\n\tdef_special CoopAnswerInvitation\ngSpecialsEnd::')
+text = text.replace('gSpecialsEnd::', '\tdef_special CoopInvitationMode\n\tdef_special CoopAnswerInvitation\n\tdef_special CoopDuelFeedbackKind\ngSpecialsEnd::')
 specials.write_text(text, encoding='utf-8')
 
 # Janice is the first route-trainer pilot. Only manual interaction opens the

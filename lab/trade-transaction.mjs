@@ -119,8 +119,9 @@ export class TradeStore {
     }));
   }
 
-  #assertRevision({ key, expected }) {
-    if ((this.#get.get(key)?.revision ?? null) !== expected) {
+  #assertRevision({ key, expected, expectedBytes }) {
+    const row = this.#get.get(key);
+    if ((row?.revision ?? null) !== expected || (expectedBytes && !expectedBytes.equals(row?.bytes ?? Buffer.alloc(0)))) {
       throw fault('SAVE_CONFLICT', 'Save missing or revision no longer current');
     }
   }
@@ -159,11 +160,13 @@ export class TradeStore {
     }
     identifier(id);
     if (!Array.isArray(changes) || changes.length !== 2) throw new TypeError('Expected two save replacements');
-    const updates = Array.from(changes, ({ key, expected, bytes }) =>
-      ({ key: identifier(key), expected: revision(expected), bytes: payload(bytes) }));
+    const updates = Array.from(changes, ({ key, expected, expectedBytes, bytes }) =>
+      ({ key: identifier(key), expected: revision(expected), bytes: payload(bytes),
+        ...(expectedBytes !== undefined && {expectedBytes:payload(expectedBytes)}) }));
     if (updates[0].key === updates[1].key) throw new TypeError('Expected distinct save keys');
-    const digest = createHash('sha256').update(JSON.stringify(updates.map(({ key, expected, bytes }) =>
-      [key, expected, createHash('sha256').update(bytes).digest('hex')]))).digest('hex');
+    const digest = createHash('sha256').update(JSON.stringify(updates.map(({ key, expected, bytes, expectedBytes }) =>
+      [key, expected, createHash('sha256').update(bytes).digest('hex'),
+       ...(expectedBytes ? [createHash('sha256').update(expectedBytes).digest('hex')] : [])]))).digest('hex');
 
     return this.#transaction(true, () => {
       const receipt = this.#receipt.get(id);

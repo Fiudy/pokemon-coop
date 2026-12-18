@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { nativeRom } from '../native-profile.js';
+import { isNativeRom } from '../native-profile.js';
 import { speedchoice } from '../map.js';
 import { buildCampaignDuelFixture } from './duel-campaign-party.mjs';
 
@@ -14,7 +14,7 @@ const validMember = member => member && typeof member==='object' &&
 const fault = (code,message) => Object.assign(new Error(message),{code});
 
 // Namespaces the canonical cartridge save, not the separate emulator checkpoint.
-// The native patched ROM and base Speedchoice share this SRAM family.
+// The allowlisted native profiles share the base Speedchoice SRAM family.
 export function campaignDuelSaveKey(room,player) {
   if (!roomCode(room) || !playerId(player)) throw fault('DUEL_CONTEXT_INVALID','Invalid campaign save context');
   return [room,player,speedchoice].join(':');
@@ -25,7 +25,7 @@ export function campaignDuelSaveKey(room,player) {
 // an authoritative batch reader: separate sequential file reads are not a valid
 // reader for this boundary. There is deliberately no worker, HTTP or write API.
 export function prepareCampaignDuelSnapshot({ room, rom, players, store } = {}) {
-  if (!roomCode(room) || rom!==nativeRom || !Array.isArray(players) || players.length!==2 ||
+  if (!roomCode(room) || !isNativeRom(rom) || !Array.isArray(players) || players.length!==2 ||
       typeof store?.read!=='function' || !Array.from(players).every(member=>
         validMember(member) && playerId(member.playerId) && member.room===room && member.rom===rom &&
         acknowledged(member.saveRevision)) || players[0].playerId===players[1].playerId) {

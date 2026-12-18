@@ -1,7 +1,8 @@
-import { nativeRom, nativeSymbols } from "./native-profile.js";
+import { nativeProfileFor } from "./native-profile.js";
 import { createCampaignDuelPause } from './campaign-duel-pause.js';
 import { attachCampaignDuelSurface } from './campaign-duel-surface.js';
 import { createCampaignDuelClient, connectCampaignArena } from './campaign-duel-client.js';
+import { inviteFeedbackCode, writeNativeUx, UX_V1_BYTES } from './native-ux.js';
 import { readParty, showParty } from "./party.js";
 // Addresses from arm-none-eabi-nm on the ELF for this exact Speedchoice ROM.
 export const speedchoice =
@@ -20,7 +21,8 @@ const symbols = {
 };
 
 export function readMapState(bytes, rom = speedchoice, includeParty = false) {
-  const profile = rom === nativeRom ? nativeSymbols : symbols;
+  const variant = nativeProfileFor(rom);
+  const profile = variant?.symbols ?? symbols;
   const container = new DataView(
     bytes.buffer,
     bytes.byteOffset,
@@ -50,7 +52,7 @@ export function readMapState(bytes, rom = speedchoice, includeParty = false) {
   const inBattle = callback === profile.battle ||
     Boolean(profile.tasks && (u8(iwram(profile.main) + 0x439) & 2));
   const save = u32(iwram(profile.saveBlock1));
-  const party = includeParty && rom === nativeRom && save >= 0x02000000 && save <= 0x0203ef00
+  const party = includeParty && variant && save >= 0x02000000 && save <= 0x0203ef00
     ? readParty(data, ewram, save, profile, inBattle) : undefined;
   if (callback !== profile.overworld)
     return { active: false, inBattle, atMenu: profile.menus.includes(callback), party };
@@ -165,7 +167,7 @@ function render(layer, screen, local, players, native) {
   layer.replaceChildren(...markers);
 }
 
-function createMailbox(manager) {
+function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
   const magic = 0x434f4f50;
   const signature = 0x4557524d;
   const movement = ["idle", "walk", "run", "bike", "surf"];
@@ -188,7 +190,7 @@ function createMailbox(manager) {
         if (matches(words, index)) candidates.push([index, words[index + 3]]);
       }
     },
-    update(local, peers, story, incoming) {
+    update(local, peers, story, incoming, feedback) {
       if (!local?.active) return;
       const heap = manager.Module.HEAPU8;
       const words = new Uint32Array(heap.buffer);
@@ -202,11 +204,13 @@ function createMailbox(manager) {
       }
 
       const offset = address * 4;
-      const data = new DataView(heap.buffer, offset, 164);
+      if (offset + mailboxBytes > heap.byteLength) return;
+      const data = new DataView(heap.buffer, offset, mailboxBytes);
       version = (version + 2) >>> 0 || 2;
       data.setUint32(4, version - 1, true);
       heap.fill(0, offset + 20, offset + 148);
       let index = 0;
+      const names = [];
       for (const peer of peers.values()) {
         if (peer.mapGroup !== local.mapGroup || peer.mapNum !== local.mapNum) continue;
         const entry = 20 + index * 16;
@@ -221,6 +225,7 @@ function createMailbox(manager) {
         data.setUint8(entry + 10, peer.gender);
         data.setUint8(entry + 11, Number(peer.inBattle));
         data.setUint32(entry + 12, parseInt(peer.playerId.slice(0, 8), 16), true);
+        if (mailboxBytes===UX_V1_BYTES) names.push(peer.nickname);
         if (++index === 8) break;
       }
       if (story) {
@@ -230,6 +235,8 @@ function createMailbox(manager) {
         data.setUint8(150, story.version);
       }
       if (!story) {
+        data.setUint8(160, 0);
+        if (mailboxBytes===UX_V1_BYTES) writeNativeUx(data,names,null,feedback);
         data.setUint32(4, version, true);
         return;
       }
@@ -249,6 +256,7 @@ function createMailbox(manager) {
         answer = data.getUint8(163);
         data.setUint8(163, 0);
       }
+      if (mailboxBytes===UX_V1_BYTES) writeNativeUx(data,names,incoming,feedback);
       data.setUint32(4, version, true);
       return { request: data.getUint8(152), interaction, answer };
     },
@@ -257,7 +265,8 @@ function createMailbox(manager) {
 
 export function startMap(manager, room, rom, checkpoint, roomSave) {
   const status = document.querySelector("#map-status");
-  if (rom !== speedchoice && rom !== nativeRom) {
+  const profile = nativeProfileFor(rom);
+  if (rom !== speedchoice && !profile) {
     status.textContent =
       "Esta ROM não sincroniza os avatares. Para jogar junto, salve no jogo e abra a ROM Coop pela sala em vez de selecionar um arquivo.";
     return;
@@ -265,7 +274,8 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   const screen = document.querySelector(".screen");
   const layer = document.createElement("div");
   layer.className = "remote-layer";
-  const native = rom === nativeRom ? createMailbox(manager) : null;
+  const native = profile ? createMailbox(manager,profile) : null;
+  const nativeUx = profile?.mailboxBytes === UX_V1_BYTES;
   const notice = document.createElement('p');
   notice.className = 'game-interaction-notice';
   notice.setAttribute('role', 'status');
@@ -338,6 +348,14 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   }
   const interactionModes = ['trade', 'duel', 'npc-duo'];
   let incomingInvite;
+  let feedback;
+  let feedbackSequence = 0;
+  const reportNative = code => {
+    if (!nativeUx || !code) return false;
+    feedbackSequence = feedbackSequence % 255 + 1;
+    feedback = {sequence:feedbackSequence,code};
+    return true;
+  };
   let local;
   let lastMap;
   let previous = "";
@@ -347,7 +365,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   let elevationCandidate;
   let lastParty = "";
   let lastPartyAt = 0;
-  const partyPanel = rom === nativeRom ? showParty() : null;
+  const partyPanel = profile ? showParty() : null;
   const storyPanel = document.querySelector('#story-panel');
   const storyStatus = document.querySelector('#story-status');
   const starterButtons = [...storyPanel.querySelectorAll('[data-starter]')];
@@ -420,20 +438,21 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       }
       if (event.type === "player_left") {
         peers.delete(event.playerId);
-        native?.update(local, peers);
+        native?.update(local, peers, mailboxStory(), incomingInvite, feedback);
       }
       if (event.type === "party_update") partyPanel?.update(event);
       if (event.type === "party_left") partyPanel?.remove(event.playerId);
       if (event.type === "interaction_invite") {
         if (event.status === 'pending' && event.incoming)
-          incomingInvite = { id: event.id, mode: interactionModes.indexOf(event.mode) + 1 };
+          incomingInvite = { id: event.id, mode: interactionModes.indexOf(event.mode) + 1, nickname:event.nickname };
         else if (incomingInvite?.id === event.id) incomingInvite = undefined;
+        if (reportNative(inviteFeedbackCode(event))) return;
         if (event.status === 'pending' && !event.incoming) interactionNotice('Convite enviado.');
         if (!event.nativeCampaign && event.status === 'expired') interactionNotice('O convite expirou.');
         if (!event.nativeCampaign && event.status === 'declined') interactionNotice('O convite foi recusado.');
         if (!event.nativeCampaign && event.status === 'accepted' && event.mode === 'npc-duo') interactionNotice('Convite de dupla aceito.');
       }
-      if (event.type === "interaction_error") interactionNotice(event.message);
+      if (event.type === "interaction_error" && !reportNative(inviteFeedbackCode(event))) interactionNotice(event.message);
       if (event.type === "journey_event") partyPanel?.event(event);
       if (event.type === "story_state_update") {
         const sharedDex = storyState && !storyState.sharedFlags.pokedex && event.state.sharedFlags.pokedex;
@@ -477,7 +496,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     try {
       const now = performance.now();
       for (const [id, peer] of peers) if (now - peer.seen > 3500) peers.delete(id);
-      const signal = native?.update(local, peers, mailboxStory(), incomingInvite);
+      const signal = native?.update(local, peers, mailboxStory(), incomingInvite, feedback);
       const request = signal?.request;
       let nativeIntent;
       if (ready && signal?.interaction) {

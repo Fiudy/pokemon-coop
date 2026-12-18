@@ -7,7 +7,12 @@ import {checksum} from './duel-fixture.mjs';
 import {nativeRom} from '../native-profile.js';
 import {readCampaignPartySnapshot} from './duel-campaign-party.mjs';
 import {fingerprintPartyRecord} from './trade-native-settlement.mjs';
-import {buildCampaignTradeDelta} from './trade-campaign-delta.mjs';
+import {settleObservedCampaignTrade} from './trade-campaign-settlement.mjs';
+import {createNativeTradeObserver} from './trade-native-observer.mjs';
+import {TradeStore} from './trade-transaction.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {advance} from './duel-replay.mjs';
 
 const assets=process.env.POKECOOP_LINK_ASSETS;
@@ -41,7 +46,7 @@ async function freshContinue(saves){
 
 test('a real nonzero-slot Cable Club exchange reopens on both original campaign tiles', {
   skip:!assets||!rom,timeout:160000,
-},async()=>{
+},async(t)=>{
   const slots=[1,1];
   const source=[0,1].map(savedOnCampaignTile);
   const backup=source.map(s=>Buffer.from(s));
@@ -55,7 +60,7 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
     fingerprint:fingerprintPartyRecord(readCampaignPartySnapshot(row.bytes).party[slots[seat]]),
   }))};
   const engine=await loadDuelEngine(assets,rom,{scratchSaves:[0,1].map(buildTradeSave)});
-  let outputs;
+  let outputs,observation;
   try{
     // Controller inputs through the stock menus. The right button selects
     // party slot 1; Down then chooses Trade from the row's action menu.
@@ -64,12 +69,16 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
       '*U12,*A15,W100,*A,W80,*A,W105,*A,W120,*A,W160',
       'W140,*A,W180,0A,W210,1A,W380,0A12,W370,*A,W120,0A,W380,*A,W240,W900,*A25,W600',
       '*U36,0L,1R,W100,*U,W150,*A,W180,W420',
-      '0R,W18,0A,W80,0D,0A,W90,1R,W18,1A,W80,1D,1A,W90,0A,W100,1A,W400',
     ].join(','));
+    const observer=createNativeTradeObserver({engine,rom:nativeRom});
+    const playerInputs={setKeys:engine.setKeys,advance(){engine.advance();observation=observer.sample();}};
+    playSteps(playerInputs,'0R,W18,0A,W80,0D,0A,W90,1R,W18,1A,W80,1D,1A,W90,0A,W100,1A,W400');
+    assert.deepEqual(observation,{phase:'confirming',slots,approvals:[false,true]});
     assert.deepEqual(parties(engine),original.rosters,'one native consent cannot exchange either slot');
     const flash=()=>[0,1].map(seat=>Buffer.from(engine.exportSave(seat)));
     const prior=flash().map(data=>readCampaignPartySnapshot(data).generation);
-    playSteps(engine,'0A,W300,W650,W950,*A,W520,W900,*A,W400');
+    playSteps(playerInputs,'0A,W300,W650,W950,*A,W520,W900,*A,W400');
+    assert.deepEqual(observation,{phase:'approved',slots,approvals:[true,true]});
     assert.deepEqual(parties(engine),[[25,16],[39,19]]);
     for(let attempt=0;attempt<12;attempt++){
       const pair=flash();
@@ -83,7 +92,20 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
     }
     assert.ok(outputs,'both native saves advanced');
   }finally{engine.close();}
-  const merged=buildCampaignTradeDelta({grant,before,outputs});
+  const directory=mkdtempSync(join(tmpdir(),'pokecoop-native-reopen-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const path=join(directory,'campaign.sqlite');
+  const store=new TradeStore(path);
+  try{
+    for(const row of before)assert.equal(store.put(row.key,null,row.bytes),row.revision);
+    assert.deepEqual(settleObservedCampaignTrade(store,{grant,before,outputs,observation}),{revisions:[2,2],replayed:false});
+  }finally{store.close();}
+  const reopened=new TradeStore(path);
+  let merged;
+  try{
+    assert.deepEqual(reopened.getReceipt(grant.id,grant.proposal),{revisions:[2,2],replayed:true});
+    merged=reopened.read(before.map(row=>row.key)).map(row=>row.bytes);
+  }finally{reopened.close();}
   assert.deepEqual(source,backup,'neither accepted campaign input is written');
   const restored=await freshContinue(merged);
   assert.deepEqual(restored.tiles,original.tiles,'loading the merged menu saves never warps either campaign into the Cable Club');

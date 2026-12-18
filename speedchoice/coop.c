@@ -8,6 +8,15 @@
 #include "fieldmap.h"
 #include "metatile_behavior.h"
 #include "script.h"
+#define COOP_MAILBOX_OFFSET(member) ((u32)&((struct CoopMailbox *)0)->member)
+
+typedef char CoopMailboxPreserveSize[(COOP_MAILBOX_OFFSET(uxMagic) == 164) ? 1 : -1];
+typedef char CoopMailboxUXSize[(sizeof(struct CoopMailbox) == 288) ? 1 : -1];
+typedef char CoopMailboxPeerNamesOffset[(COOP_MAILBOX_OFFSET(peerNames) == 168) ? 1 : -1];
+typedef char CoopMailboxIncomingNameOffset[(COOP_MAILBOX_OFFSET(incomingName) == 272) ? 1 : -1];
+typedef char CoopMailboxFeedbackOffset[(COOP_MAILBOX_OFFSET(feedbackSequence) == 285
+    && COOP_MAILBOX_OFFSET(feedbackKind) == 286) ? 1 : -1];
+
 
 EWRAM_DATA volatile struct CoopMailbox gCoopMailbox = {0};
 static EWRAM_DATA u8 sLastMapGroup = 0;
@@ -15,6 +24,37 @@ static EWRAM_DATA u8 sLastMapNum = 0;
 static EWRAM_DATA u32 sLastVersion = 0;
 static EWRAM_DATA u32 sLastUpdate = 0;
 static EWRAM_DATA u8 sOpenInvitation = 0;
+static EWRAM_DATA u8 sOpenInvitationMode = 0;
+static EWRAM_DATA u8 sLastFeedback = 0;
+static EWRAM_DATA u8 sFeedbackKind = 0;
+static EWRAM_DATA bool8 sDuelPending = FALSE;
+static EWRAM_DATA u32 sDuelRequestedAt = 0;
+static const u8 sCoopAnonymous[] = _("Jogador");
+
+static void CoopCopyName(const volatile u8 *source)
+{
+    u8 i, ascii;
+    for (i = 0; source && i < COOP_UX_NAME_BYTES - 1; i++)
+    {
+        ascii = source[i];
+        if (!ascii)
+            break;
+        if (ascii >= 'A' && ascii <= 'Z')
+            gStringVar1[i] = 0xBB + ascii - 'A';
+        else if (ascii >= 'a' && ascii <= 'z')
+            gStringVar1[i] = 0xD5 + ascii - 'a';
+        else if (ascii >= '0' && ascii <= '9')
+            gStringVar1[i] = 0xA1 + ascii - '0';
+        else if (ascii == '-' || ascii == '_')
+            gStringVar1[i] = 0xAE;
+        else
+            gStringVar1[i] = 0;
+    }
+    if (i == 0)
+        for (; sCoopAnonymous[i] != 0xFF; i++)
+            gStringVar1[i] = sCoopAnonymous[i];
+    gStringVar1[i] = 0xFF;
+}
 
 static u32 CoopPlayerAt(s16 x, s16 y, u8 elevation)
 {
@@ -54,21 +94,36 @@ bool8 CoopPlayerBlocks(s16 x, s16 y, u8 elevation)
 bool8 CoopOpenInteraction(s16 x, s16 y, u8 elevation)
 {
     extern const u8 CoopPlayerMenu[];
+    u8 i;
+    u32 version = gCoopMailbox.version;
     u32 target = CoopPlayerAt(x, y, elevation);
     if (!target)
+        return FALSE;
+    for (i = 0; i < COOP_MAX_REMOTE_PLAYERS; i++)
+        if (gCoopMailbox.players[i].active && gCoopMailbox.players[i].playerHash == target)
+            break;
+    CoopCopyName(i < COOP_MAX_REMOTE_PLAYERS ? gCoopMailbox.peerNames[i] : NULL);
+    if (version != gCoopMailbox.version)
         return FALSE;
     gCoopMailbox.interactionTarget = target;
     ScriptContext1_SetupScript(CoopPlayerMenu);
     return TRUE;
 }
 
-void CoopSendInteraction(void)
+u16 CoopSendInteraction(void)
 {
-    if (gSpecialVar_Result < 3)
-    {
-        gCoopMailbox.interactionMode = gSpecialVar_Result + 1;
-        gCoopMailbox.interactionSequence++;
-    }
+    if (sDuelPending && gCoopMailbox.heartbeat - sDuelRequestedAt < 1920)
+        return FALSE;
+    sDuelPending = TRUE;
+    sDuelRequestedAt = gCoopMailbox.heartbeat;
+    gCoopMailbox.interactionMode = 2;
+    gCoopMailbox.interactionSequence++;
+    return TRUE;
+}
+
+u16 CoopDuelFeedbackKind(void)
+{
+    return sFeedbackKind;
 }
 
 u16 CoopInviteTrainerPartner(void)
@@ -102,12 +157,15 @@ u16 CoopInviteTrainerPartner(void)
 
 u16 CoopInvitationMode(void)
 {
-    return gCoopMailbox.incomingMode;
+    return sOpenInvitationMode;
 }
 
 void CoopAnswerInvitation(void)
 {
-    gCoopMailbox.incomingAnswer = gSpecialVar_Result == 1 ? 1 : 2;
+    if (gCoopMailbox.incomingMode != sOpenInvitationMode ||
+        gCoopMailbox.incomingSequence != sOpenInvitation)
+        return;
+    gCoopMailbox.incomingAnswer = sOpenInvitationMode != 1 && gSpecialVar_Result == 1 ? 1 : 2;
     gCoopMailbox.answeredSequence = sOpenInvitation;
 }
 
@@ -172,6 +230,7 @@ void CoopUpdate(void)
     struct CoopRemotePlayer players[COOP_MAX_REMOTE_PLAYERS];
 
     gCoopMailbox.magic = COOP_MAGIC;
+    gCoopMailbox.uxMagic = COOP_UX_MAGIC;
     gCoopMailbox.signature = 0x4557524D;
     heartbeat = ++gCoopMailbox.heartbeat;
     gCoopMailbox.route1IntroDone = VarGet(VAR_MAP_SCENE_PALLET_TOWN_OAK) != 0;
@@ -194,8 +253,33 @@ void CoopUpdate(void)
         !ScriptContext2_IsEnabled())
     {
         extern const u8 CoopIncomingMenu[];
-        sOpenInvitation = gCoopMailbox.incomingSequence;
-        ScriptContext1_SetupScript(CoopIncomingMenu);
+        u8 mode = gCoopMailbox.incomingMode;
+        u8 sequence = gCoopMailbox.incomingSequence;
+        CoopCopyName(gCoopMailbox.incomingName);
+        if (gCoopMailbox.version == version)
+        {
+            sOpenInvitation = sequence;
+            sOpenInvitationMode = mode;
+            ScriptContext1_SetupScript(CoopIncomingMenu);
+        }
+    }
+    else if (gCoopMailbox.feedbackSequence && gCoopMailbox.feedbackSequence != sLastFeedback &&
+             !ScriptContext2_IsEnabled())
+    {
+        extern const u8 CoopDuelFeedbackMenu[];
+        u8 sequence = gCoopMailbox.feedbackSequence;
+        u8 kind = gCoopMailbox.feedbackKind;
+        if (gCoopMailbox.version == version)
+        {
+            sLastFeedback = sequence;
+            if (sDuelPending && gCoopMailbox.heartbeat - sDuelRequestedAt < 1920 && kind >= 1 && kind <= 6)
+            {
+                sDuelPending = kind == 1;
+                sFeedbackKind = kind;
+                if (kind != 6)
+                    ScriptContext1_SetupScript(CoopDuelFeedbackMenu);
+            }
+        }
     }
     if (sLastVersion != version)
     {
