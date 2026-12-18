@@ -230,4 +230,19 @@ test('gamepad A cannot dismiss the result until released and newly pressed', asy
   await flush();
   assert.equal(h.present.active,false);
   assert.deepEqual(h.events.at(-1),['resume','lease']);
+});test('touch players can leave a running duel without a dialog or keyboard', async () => {
+  const h=harness();h.present.open('local-qa');await flush();
+  const surface=h.host.children[0];
+  const touchExit=surface.children.find(node=>node.className==='campaign-duel-surface__touch-exit');
+  assert.ok(touchExit,'touch exit belongs to the game viewport');
+  assert.equal(touchExit.hidden,true);
+  h.session().onState({running:true,seat:0});
+  assert.equal(touchExit.hidden,false);
+  h.dispatch(h.win,'keydown',{code:'ArrowRight'});
+  assert.equal(h.masks.at(-1),16);
+  touchExit.dispatchEvent(new Event('click'));await flush();
+  assert.equal(h.masks.at(-1),0);
+  assert.equal(h.host.children.length,0);
+  assert.equal(h.events.filter(event=>event==='disconnect').length,1);
+  assert.deepEqual(h.events.at(-1),['resume','lease']);
 });
