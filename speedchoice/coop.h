@@ -7,6 +7,7 @@
 #define COOP_MAX_REMOTE_PLAYERS 8
 #define COOP_UX_MAGIC 0x31585550
 #define COOP_UX_NAME_BYTES 13
+#define COOP_MAP_MAGIC 0x3150414D
 
 struct CoopRemotePlayer
 {
@@ -30,8 +31,13 @@ struct CoopMailbox
     u8 peerNames[COOP_MAX_REMOTE_PLAYERS][COOP_UX_NAME_BYTES];
     u8 incomingName[COOP_UX_NAME_BYTES];
     u8 feedbackSequence, feedbackKind, uxReserved;
+    u32 mapMagic;
+    u8 peerSections[COOP_MAX_REMOTE_PLAYERS];
+    u8 localPeerDistance, mapReserved[3];
 };
 
+extern volatile struct CoopMailbox gCoopMailbox;
+void CoopInitMapMailbox(void);
 void CoopUpdate(void);
 void CoopSuspend(void);
 bool8 CoopPlayerBlocks(s16 x, s16 y, u8 elevation);

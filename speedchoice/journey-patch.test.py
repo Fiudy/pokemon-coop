@@ -57,6 +57,24 @@ class JourneyTests(unittest.TestCase):
             self.assertNotIn("giveitem", appended)
 
 
+    def test_native_minimap_hooks_are_exact_and_keep_original_callbacks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "region_map.c"
+            path.write_text('#include "global.h"\n'
+                            'static void CB2_RegionMap(void);\n'
+                            'static void FreeRegionMap(u8 taskId)\n{\n'
+                            '    FreePlayerIcon();\n    FreeAndResetGpuRegs();\n    DestroyTask(taskId);\n}\n'
+                            'static void CB2_RegionMap(void)\n{\n'
+                            '    RunTasks();\n    AnimateSprites();\n}\n'
+                            '        sRegionMap->type = type;\n        sRegionMap->type = type;\n', encoding='utf-8')
+            journey.patch_region_map(path)
+            patched = path.read_text(encoding='utf-8')
+            self.assertIn('RunTasks();\n    CoopUpdateTownMap();\n    AnimateSprites();', patched)
+            self.assertIn('CoopFreeTownMap();\n    FreePlayerIcon();', patched)
+            self.assertIn('sRegionMap->type = type;\n        CoopBeginTownMap(type);', patched)
+            self.assertIn('#include "coop-region-map.inc"', patched)
+
+
     def test_missing_or_duplicate_hooks_fail_closed(self):
         with tempfile.TemporaryDirectory() as root:
             path = pathlib.Path(root) / "nurse.inc"

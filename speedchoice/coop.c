@@ -11,7 +11,7 @@
 #define COOP_MAILBOX_OFFSET(member) ((u32)&((struct CoopMailbox *)0)->member)
 
 typedef char CoopMailboxPreserveSize[(COOP_MAILBOX_OFFSET(uxMagic) == 164) ? 1 : -1];
-typedef char CoopMailboxUXSize[(sizeof(struct CoopMailbox) == 288) ? 1 : -1];
+typedef char CoopMailboxUXSize[(sizeof(struct CoopMailbox) == 304) ? 1 : -1];
 typedef char CoopMailboxPeerNamesOffset[(COOP_MAILBOX_OFFSET(peerNames) == 168) ? 1 : -1];
 typedef char CoopMailboxIncomingNameOffset[(COOP_MAILBOX_OFFSET(incomingName) == 272) ? 1 : -1];
 typedef char CoopMailboxFeedbackOffset[(COOP_MAILBOX_OFFSET(feedbackSequence) == 285
@@ -19,6 +19,20 @@ typedef char CoopMailboxFeedbackOffset[(COOP_MAILBOX_OFFSET(feedbackSequence) ==
 
 
 EWRAM_DATA volatile struct CoopMailbox gCoopMailbox = {0};
+typedef char CoopMailboxMapOffset[(COOP_MAILBOX_OFFSET(mapMagic) == 288
+    && COOP_MAILBOX_OFFSET(peerSections) == 292 && COOP_MAILBOX_OFFSET(localPeerDistance) == 300 && sizeof(struct CoopMailbox) == 304) ? 1 : -1];
+
+void CoopInitMapMailbox(void)
+{
+    u8 i;
+    if (gCoopMailbox.mapMagic == COOP_MAP_MAGIC)
+        return;
+    for (i = 0; i < COOP_MAX_REMOTE_PLAYERS; i++)
+        gCoopMailbox.peerSections[i] = 0xff;
+    gCoopMailbox.localPeerDistance = 0;
+    gCoopMailbox.mapMagic = COOP_MAP_MAGIC;
+}
+
 static EWRAM_DATA u8 sLastMapGroup = 0;
 static EWRAM_DATA u8 sLastMapNum = 0;
 static EWRAM_DATA u32 sLastVersion = 0;
@@ -259,6 +273,7 @@ void CoopUpdate(void)
 
     gCoopMailbox.magic = COOP_MAGIC;
     gCoopMailbox.uxMagic = COOP_UX_MAGIC;
+    CoopInitMapMailbox();
     gCoopMailbox.signature = 0x4557524D;
     heartbeat = ++gCoopMailbox.heartbeat;
     gCoopMailbox.route1IntroDone = VarGet(VAR_MAP_SCENE_PALLET_TOWN_OAK) != 0;
