@@ -36,12 +36,17 @@ const css = `
   margin:auto;background:#070d0c;image-rendering:pixelated}
 .campaign-duel-surface__canvas:focus-visible,.campaign-duel-surface button:focus-visible {outline:2px solid #bbf9cb;outline-offset:-2px}
 .campaign-duel-surface__hint {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.campaign-duel-surface__touch-exit {display:none}
 .campaign-duel-surface__touch {display:none;grid-template-columns:repeat(10,minmax(0,1fr));gap:.18rem;touch-action:none}
 .campaign-duel-surface button {max-width:100%;min-width:0}
 .campaign-duel-surface__touch button {padding:.25rem .12rem;min-height:44px;touch-action:none;font-size:.72rem}
 .campaign-duel-surface__touch button[data-held] {color:#13291b;background:#a5efb7;border-color:#a5efb7}
 @media (pointer:coarse), (max-width:520px) {
   .campaign-duel-surface__hint {display:none}
+  .campaign-duel-surface[data-phase="running"] .campaign-duel-surface__touch-exit:not([hidden]) {
+    display:block;position:absolute;inset:3% 2% auto auto;z-index:3;min-height:44px;
+    padding:.25rem .55rem;background:#14211efa;color:#f2faf4;font-size:.75rem;touch-action:manipulation
+  }
   .campaign-duel-surface[data-phase="running"] .campaign-duel-surface__touch {display:grid;position:absolute;
   inset:auto 2% 3%;grid-template-columns:repeat(10,minmax(0,1fr));z-index:2}
 .campaign-duel-surface__touch button {min-height:34px;background:#101d18da;color:#f2faf4;padding:.18rem 0}
@@ -143,6 +148,7 @@ export function attachCampaignDuelSurface({
     match.ended = true;
     match.surface.dataset.phase = "ended";
     match.exit.hidden = false;
+    match.touchExit.hidden = true;
     release(match);
     closeTransport(match);
     status(match, Object.hasOwn(endMessages, reason) ? endMessages[reason] : 'O duelo foi encerrado. Volte à campanha para continuar.');
@@ -165,17 +171,21 @@ export function attachCampaignDuelSurface({
     const touch = node(document, 'div', 'campaign-duel-surface__touch');
     touch.setAttribute('role', 'group');
     touch.setAttribute('aria-label', 'Controles do duelo');
+    const touchExit = node(document, 'button', 'campaign-duel-surface__touch-exit', 'Sair do duelo');
+    touchExit.type = 'button';
+    touchExit.hidden = true;
     const hint = node(document, 'p', 'campaign-duel-surface__hint',
-      'Setas movem · Z: A · X: B · Enter: Start · Shift: Select · Q/W: L/R');
-    surface.append(style, bar, canvas, touch, hint);
+      'Setas movem · Z: A · X: B · Enter: Start · Shift: Select · Q/W: L/R · Esc: sair do duelo');
+    surface.append(style, bar, canvas, touch, hint, touchExit);
     const context = canvas.getContext('2d');
     if (!context || typeof window.ImageData !== 'function') return false;
-    const match = {surface, feedback, canvas, exit:button, opener:document.activeElement,
+    const match = {surface, feedback, canvas, exit:button, touchExit, opener:document.activeElement,
       pressed:new Set(), pointers:new Map(), sent:0, pad:0, neutralPad:true,
       running:false, focused:false, played:false, ended:false, inputFocused:document.hasFocus?.() ?? true,
     };
     current = gate = match;
     button.addEventListener('click', close);
+    touchExit.addEventListener('click', () => { if (active(match) && match.running) close(); });
     host.append(surface);
     status(match, 'Guardando sua posição antes do duelo.');
     canvas.addEventListener('focusout', event => { if (!surface.contains(event.relatedTarget)) release(match); });
@@ -263,6 +273,7 @@ export function attachCampaignDuelSurface({
       match.running = state.running === true;
       match.surface.dataset.phase = match.running ? "running" : "waiting";
       match.exit.hidden = match.running;
+      match.touchExit.hidden = !match.running;
       if (!match.running) release(match);
       if (match.running) {
         match.played = true;
