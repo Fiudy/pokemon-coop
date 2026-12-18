@@ -2,7 +2,7 @@ import { nativeProfileFor } from "./native-profile.js";
 import { createCampaignDuelPause } from './campaign-duel-pause.js';
 import { attachCampaignDuelSurface } from './campaign-duel-surface.js';
 import { createCampaignDuelClient, connectCampaignArena } from './campaign-duel-client.js';
-import { inviteFeedbackCode, writeNativeUx, UX_V1_BYTES, hasNativeTownMap, writeNativeTownMap } from './native-ux.js';
+import { inviteFeedbackCode, writeNativeUx, UX_V1_BYTES, hasNativeTownMap, writeNativeTownMap, TOWN_MAP_BYTES } from './native-ux.js';
 import { readParty, showParty } from "./party.js";
 // Addresses from arm-none-eabi-nm on the ELF for this exact Speedchoice ROM.
 export const speedchoice =
@@ -201,8 +201,8 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
         if (matches(words, index)) candidates.push([index, words[index + 3]]);
       }
     },
-    updateTownMap(peers) {
-      if (mailboxBytes !== 300 || address === undefined) return;
+    updateTownMap(peers,local) {
+      if (mailboxBytes !== TOWN_MAP_BYTES || address === undefined) return;
       const heap = manager.Module.HEAPU8;
       if (address * 4 + mailboxBytes > heap.byteLength ||
           !matches(new Uint32Array(heap.buffer),address)) return;
@@ -211,7 +211,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
       if (!hasNativeTownMap(data)) return;
       version = (version + 2) >>> 0 || 2;
       data.setUint32(4, version - 1, true);
-      writeNativeTownMap(data,peers.values());
+      writeNativeTownMap(data,peers.values(),local);
       data.setUint32(4, version, true);
     },
     update(local, peers, story, incoming, feedback) {
@@ -232,7 +232,7 @@ function createMailbox(manager,{symbols:nativeSymbols,mailboxBytes}) {
       const data = new DataView(heap.buffer, offset, mailboxBytes);
       version = (version + 2) >>> 0 || 2;
       data.setUint32(4, version - 1, true);
-      if (mailboxBytes === 300) writeNativeTownMap(data,peers.values());
+      if (mailboxBytes === TOWN_MAP_BYTES) writeNativeTownMap(data,peers.values(),local);
       heap.fill(0, offset + 20, offset + 148);
       let index = 0;
       const names = [];
@@ -526,7 +526,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       const bytes = manager.getState();
       const previousLocal = local;
       local = readMapState(bytes, rom, partyDue);
-      if (ready && local.townMap) native?.updateTownMap(peers);
+      if (ready && local.townMap) native?.updateTownMap(peers,lastMap);
       // Clear remote sprites on entry without changing the campaign's story mailbox.
       if (local.recap && !previousLocal?.recap) native?.update(lastMap ?? previousLocal, new Map());
       const signal = local.recap ? undefined : native?.update(

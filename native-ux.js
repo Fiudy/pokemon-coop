@@ -2,7 +2,7 @@
 export const UX_V1_MAGIC=0x31585550;
 export const UX_V1_BYTES=288;
 export const TOWN_MAP_MAGIC=0x3150414d;
-export const TOWN_MAP_BYTES=300;
+export const TOWN_MAP_BYTES=304;
 export const isKantoMapSection=section=>Number.isInteger(section)&&section>=0x58&&section<=0x8e;
 
 export function hasNativeTownMap(view) {
@@ -10,16 +10,24 @@ export function hasNativeTownMap(view) {
     view.getUint32(288,true)===TOWN_MAP_MAGIC;
 }
 
-export function writeNativeTownMap(view,peers) {
+export function writeNativeTownMap(view,peers,local) {
   if(!hasNativeTownMap(view))return false;
   const sections=new Set();
+  let nearbyOrFar=0;
+  const localSection=local?.regionSection;
+  const localInCity=isKantoMapSection(localSection)&&localSection<=0x62;
   for(const peer of peers) {
     if(peer.inBattle || !isKantoMapSection(peer.regionSection))continue;
-    sections.add(peer.regionSection);
-    if(sections.size===8)break;
+    if(sections.size<8)sections.add(peer.regionSection);
+    if(!localInCity || peer.regionSection!==localSection)continue;
+    const sameArea=peer.mapGroup===local.mapGroup && peer.mapNum===local.mapNum &&
+      (peer.elevation===local.elevation || peer.elevation===0 || local.elevation===0);
+    const distance=Math.abs(peer.x-local.x)+Math.abs(peer.y-local.y);
+    nearbyOrFar|=sameArea&&distance<=6?1:2;
   }
-  const markers=[...sections];
+  const markers=(nearbyOrFar && !sections.has(localSection) ? [localSection,...sections] : [...sections]).slice(0,8);
   for(let i=0;i<8;i++)view.setUint8(292+i,markers[i]??0xff);
+  view.setUint8(300,nearbyOrFar);
   return true;
 }
 

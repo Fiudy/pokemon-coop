@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import * as nativeUx from '../native-ux.js';
 
 const {writeNativeTownMap, writeNativeUx}=nativeUx;
-const townBytes=300, townMagic=0x3150414d;
+const townBytes=304, townMagic=0x3150414d;
 function mailbox({bytes=townBytes,hasMap=true}={}){
   const view=new DataView(new ArrayBuffer(bytes));
   new Uint8Array(view.buffer).fill(0x2a);
@@ -19,12 +19,12 @@ test('regional map writes only coarse, deduplicated Kanto sections in the opted-
   assert.equal(writeNativeTownMap(view,[peer(0x58),peer(0x8e),peer(0x58),
     peer(0x57),peer(0x8f),peer('88'),{...peer(0x60),inBattle:true}]),true);
   assert.deepEqual(new Uint8Array(view.buffer).subarray(0,292),initial);
-  assert.deepEqual(Array.from(new Uint8Array(view.buffer).subarray(292)),[0x58,0x8e,255,255,255,255,255,255]);
+  assert.deepEqual(Array.from(new Uint8Array(view.buffer).subarray(292,300)),[0x58,0x8e,255,255,255,255,255,255]);
   writeNativeTownMap(view,[]);
-  assert.deepEqual(Array.from(new Uint8Array(view.buffer).subarray(292)),Array(8).fill(255));
+  assert.deepEqual(Array.from(new Uint8Array(view.buffer).subarray(292,300)),Array(8).fill(255));
 });
 
-test('town-map addon leaves older mailbox sizes and missing magic unchanged; 300 bytes keeps native UX',()=>{
+test('town-map addon leaves older mailbox sizes and missing magic unchanged; 304 bytes keeps native UX',()=>{
   for (const view of [mailbox({bytes:288}),mailbox({hasMap:false})]){
     const before=new Uint8Array(view.buffer).slice();
     assert.equal(writeNativeTownMap(view,[peer(0x58)]),false);
@@ -52,7 +52,7 @@ test('native map screen refreshes the coarse tail without rewriting field peers 
   view.setUint32(addr+16,0x4557524d,true);
   view.setUint32(addr+164,nativeUx.UX_V1_MAGIC,true);
   view.setUint32(addr+288,townMagic,true);
-  const mailbox=create({Module:{HEAPU8:heap}},{symbols:{mailbox:0x02031dfc},mailboxBytes:300});
+  const mailbox=create({Module:{HEAPU8:heap}},{symbols:{mailbox:0x02031dfc},mailboxBytes:304});
   const peers=new Map([
     ['aaaa',{...peer(0x58),playerId:'aaaa',mapGroup:3,mapNum:0,x:8,y:10,
       elevation:3,facing:1,movementState:'idle',gender:0,nickname:'Same map'}],
@@ -76,4 +76,20 @@ test('native map screen refreshes the coarse tail without rewriting field peers 
   assert.notEqual(view.getUint32(addr+4,true),firstVersion);
   mailbox.updateTownMap(new Map());
   assert.deepEqual(Array.from(heap.subarray(addr+292,addr+300)),Array(8).fill(255));
+});
+test('same town distinguishes nearby from distant, different interior or different floor',()=>{
+  const view=mailbox();
+  const here={regionSection:0x59,mapGroup:3,mapNum:1,elevation:3,x:11,y:10};
+  const check=(peers,want)=>{
+    assert.equal(writeNativeTownMap(view,peers,here),true);
+    assert.equal(view.getUint8(300),want);
+    assert.deepEqual(Array.from(new Uint8Array(view.buffer).subarray(301)),[42,42,42]);
+  };
+  check([{...here,x:17}],1);
+  check([{...here,x:18}],2);
+  check([{...here,mapGroup:5,mapNum:5,x:11,y:10}],2);
+  check([{...here,elevation:4}],2);
+  check([{...here,x:16},{...here,x:30}],3);
+  check([{...here,regionSection:0x5a},{...here,inBattle:true}],0);
+  check([],0);
 });
