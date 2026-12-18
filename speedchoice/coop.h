@@ -5,6 +5,8 @@
 
 #define COOP_MAGIC 0x434F4F50
 #define COOP_MAX_REMOTE_PLAYERS 8
+#define COOP_UX_MAGIC 0x31585550
+#define COOP_UX_NAME_BYTES 13
 
 struct CoopRemotePlayer
 {
@@ -23,6 +25,11 @@ struct CoopMailbox
     u8 interactionMode, interactionSequence;
     u32 interactionTarget;
     u8 incomingMode, incomingSequence, answeredSequence, incomingAnswer;
+    // Versioned UI tail; offsets 0–163 remain compatible with the old bridge.
+    u32 uxMagic;
+    u8 peerNames[COOP_MAX_REMOTE_PLAYERS][COOP_UX_NAME_BYTES];
+    u8 incomingName[COOP_UX_NAME_BYTES];
+    u8 feedbackSequence, feedbackKind, uxReserved;
 };
 
 void CoopUpdate(void);
