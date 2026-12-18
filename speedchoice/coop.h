@@ -34,6 +34,8 @@ struct CoopMailbox
     u32 mapMagic;
     u8 peerSections[COOP_MAX_REMOTE_PLAYERS];
     u8 localPeerDistance, mapReserved[3];
+    u8 peerGenders[COOP_MAX_REMOTE_PLAYERS];
+    u8 nearPeerGender, farPeerGender, genderReserved[2];
 };
 
 extern volatile struct CoopMailbox gCoopMailbox;

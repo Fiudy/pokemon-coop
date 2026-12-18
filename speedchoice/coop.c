@@ -11,16 +11,18 @@
 #define COOP_MAILBOX_OFFSET(member) ((u32)&((struct CoopMailbox *)0)->member)
 
 typedef char CoopMailboxPreserveSize[(COOP_MAILBOX_OFFSET(uxMagic) == 164) ? 1 : -1];
-typedef char CoopMailboxUXSize[(sizeof(struct CoopMailbox) == 304) ? 1 : -1];
+typedef char CoopMailboxUXSize[(sizeof(struct CoopMailbox) == 316) ? 1 : -1];
 typedef char CoopMailboxPeerNamesOffset[(COOP_MAILBOX_OFFSET(peerNames) == 168) ? 1 : -1];
 typedef char CoopMailboxIncomingNameOffset[(COOP_MAILBOX_OFFSET(incomingName) == 272) ? 1 : -1];
 typedef char CoopMailboxFeedbackOffset[(COOP_MAILBOX_OFFSET(feedbackSequence) == 285
     && COOP_MAILBOX_OFFSET(feedbackKind) == 286) ? 1 : -1];
 
 
+typedef char CoopMailboxGenderOffset[(COOP_MAILBOX_OFFSET(peerGenders) == 304
+    && COOP_MAILBOX_OFFSET(nearPeerGender) == 312 && COOP_MAILBOX_OFFSET(farPeerGender) == 313) ? 1 : -1];
 EWRAM_DATA volatile struct CoopMailbox gCoopMailbox = {0};
 typedef char CoopMailboxMapOffset[(COOP_MAILBOX_OFFSET(mapMagic) == 288
-    && COOP_MAILBOX_OFFSET(peerSections) == 292 && COOP_MAILBOX_OFFSET(localPeerDistance) == 300 && sizeof(struct CoopMailbox) == 304) ? 1 : -1];
+    && COOP_MAILBOX_OFFSET(peerSections) == 292 && COOP_MAILBOX_OFFSET(localPeerDistance) == 300 && sizeof(struct CoopMailbox) == 316) ? 1 : -1];
 
 void CoopInitMapMailbox(void)
 {
@@ -28,8 +30,13 @@ void CoopInitMapMailbox(void)
     if (gCoopMailbox.mapMagic == COOP_MAP_MAGIC)
         return;
     for (i = 0; i < COOP_MAX_REMOTE_PLAYERS; i++)
+    {
         gCoopMailbox.peerSections[i] = 0xff;
+        gCoopMailbox.peerGenders[i] = 0xff;
+    }
     gCoopMailbox.localPeerDistance = 0;
+    gCoopMailbox.nearPeerGender = 0xff;
+    gCoopMailbox.farPeerGender = 0xff;
     gCoopMailbox.mapMagic = COOP_MAP_MAGIC;
 }
 
