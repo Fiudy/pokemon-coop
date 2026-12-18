@@ -1,6 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { starters } from './story-server.mjs';
-import { nativeRom } from './native-profile.js';
+import { nativeRom, isNativeRom } from './native-profile.js';
 import { createInvitations } from './invitations.mjs';
 
 const modes = new Set(['idle', 'walk', 'run', 'bike', 'surf']);
@@ -108,7 +108,7 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
             feed: feeds.get(member.code + member.rom) || [], players: [...room.values()]
             .filter(peer => peer !== member && peer.state && peer.rom === member.rom && Date.now() - peer.last < 3500)
             .map(peer => peer.state) });
-          if (member.rom === nativeRom) send(ws, { type: 'story_state_update', state: await story.read(member.code) });
+          if (isNativeRom(member.rom)) send(ws, { type: 'story_state_update', state: await story.read(member.code) });
           console.info('Mapa: entrou', member.code, member.name);
           return;
         }
@@ -120,7 +120,7 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
           return;
         }
         if (invitations.handle(room, member, data)) return;
-        if (member.rom === nativeRom && data?.type === 'starter_claim') {
+        if (isNativeRom(member.rom) && data?.type === 'starter_claim') {
           const { starter } = data;
           if (!starters.includes(starter) || member.state?.mapGroup !== 4 || member.state?.mapNum !== 3) return;
           let alreadyOwned = false;
@@ -147,7 +147,7 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
           member.partyAt = Date.now();
           send(ws, update);
           broadcast(room, member, update);
-          if (member.rom === nativeRom &&
+          if (isNativeRom(member.rom) &&
               ((data.pokedex === true && !member.pokedex) || (data.route1IntroDone === true && !member.route1))) {
             member.pokedex ||= data.pokedex === true;
             member.route1 ||= data.route1IntroDone === true;

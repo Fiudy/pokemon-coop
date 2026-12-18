@@ -1,10 +1,10 @@
-import { nativeRom } from '../native-profile.js';
+import { isNativeRom } from '../native-profile.js';
 import { canStartNativeInteraction } from '../native-interaction.mjs';
 
 const deny = reason => ({ok:false,reason});
 const nowValid = value => Number.isSafeInteger(value) && value >= 0;
 const open = member => Boolean(member && typeof member.id==='string' && member.id &&
-  member.rom===nativeRom && member.ws?.readyState===1);
+  isNativeRom(member.rom) && member.ws?.readyState===1);
 
 export function isCurrentNativeDuelMember(room,member) {
   return open(member) && room?.get(member.id)===member;
@@ -12,7 +12,7 @@ export function isCurrentNativeDuelMember(room,member) {
 
 export function isCurrentNativeDuelPair(room,from,to) {
   return isCurrentNativeDuelMember(room,from) && isCurrentNativeDuelMember(room,to) &&
-    from!==to && from.id!==to.id && Boolean(from.code) && to.code===from.code;
+    from!==to && from.id!==to.id && Boolean(from.code) && to.code===from.code && from.rom===to.rom;
 }
 
 // Native field messages distinguish the UI path. They are not remote

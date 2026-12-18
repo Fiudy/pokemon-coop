@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { createStoryStore } from "./story-server.mjs";
 import { attachMapSocket } from "./map-server.mjs";
 import { checkpointRoute } from "./checkpoint-server.mjs";
-import { nativeRom } from "./native-profile.js";
+import { nativeRom, isNativeRom } from "./native-profile.js";
 import { attachDuelPilot } from "./lab/duel-gateway.mjs";
 import { createRoomSaveSnapshotRepository } from "./lab/campaign-duel-repository.mjs";
 import { campaignDuelSaveKey, prepareCampaignDuelSnapshot } from "./lab/campaign-duel-snapshot.mjs";
@@ -29,6 +29,7 @@ const assets = new Map(
       ["/campaign-duel-pause.js", "campaign-duel-pause.js", "text/javascript"],
       ["/campaign-duel-surface.js", "campaign-duel-surface.js", "text/javascript"],
       ["/native-profile.js", "native-profile.js", "text/javascript"],
+  ["/native-ux.js", "native-ux.js", "text/javascript"],
       ["/map.js", "map.js", "text/javascript"],
       ["/invitations.js", "invitations.js", "text/javascript"],
       ["/rooms.js", "rooms.js", "text/javascript"],
@@ -83,8 +84,13 @@ async function readOptional(path) {
 const romFile = process.env.ROOM_ROM_FILE || "/roms/pokefirered-speedchoice-coop.gba";
 const rom = await readOptional(romFile);
 const duelAssets = process.env.POKECOOP_DUEL_ASSETS;
-const duelPage = duelAssets ? await readFile(new URL("./lab/duel.html", import.meta.url)) : null;
-const defaultRom = rom && hash(rom) === nativeRom ? rom : null;
+const defaultRomHash = rom ? hash(rom) : null;
+const defaultRom = isNativeRom(defaultRomHash) ? rom : null;
+const duelRomFile = process.env.POKECOOP_DUEL_ROM_FILE || (defaultRomHash === nativeRom ? romFile : null);
+const arenaRom = duelAssets && duelRomFile ? (duelRomFile === romFile ? rom : await readOptional(duelRomFile)) : null;
+const duelPage = arenaRom && hash(arenaRom) === nativeRom
+  ? await readFile(new URL("./lab/duel.html", import.meta.url)) : null;
+if (duelAssets && !duelPage) console.error("Arena: ROM legada homologada indisponível.");
 if (rom && !defaultRom) console.error("ROM da sala: SHA-256 incompatível.");
 
 setInterval(() => {
@@ -126,7 +132,7 @@ const server = createServer(async (req, res) => {
         return reply(res, 503, {
           error: "ROM coop indisponível. Selecione a ROM manualmente.",
         });
-      const etag = '"' + nativeRom + '"';
+      const etag = '"' + defaultRomHash + '"';
       const headers = {
         ETag: etag,
         "Cache-Control": "private, no-cache",
@@ -199,7 +205,7 @@ const server = createServer(async (req, res) => {
     const id = secret && hash(secret);
     const profile = id && (await readOptional(join(folder, id + ".json")));
     if (!profile) return reply(res, 401, { error: "Entre na sala novamente." });
-    if (action === "checkpoint" && rom === nativeRom) {
+    if (action === "checkpoint" && isNativeRom(rom)) {
       return await checkpointRoute({ req, res, folder, id, rom, body, hash, readOptional, reply, writes });
     }
     if (action === "presence" && req.method === "POST") {
@@ -264,14 +270,14 @@ async function authenticateRoom(code, secret) {
 }
 
 const campaignEnabled = process.env.POKECOOP_CAMPAIGN_DUEL === "1";
-const duelPilot = duelAssets && defaultRom ? attachDuelPilot(server, {
-  assets:duelAssets,rom:romFile,authenticateCampaign:campaignEnabled ? authenticateRoom : undefined,
+const duelPilot = duelPage ? attachDuelPilot(server, {
+  assets:duelAssets,rom:duelRomFile,authenticateCampaign:campaignEnabled ? authenticateRoom : undefined,
 }) : null;
 const repository = createRoomSaveSnapshotRepository({root,writes,readOptional});
 async function prepareCampaignDuel({room,players,isCurrent}) {
   const store = await repository.capture(players.map(member => campaignDuelSaveKey(room,member.playerId)));
   if (!isCurrent()) return null;
-  const {scratchSaves} = prepareCampaignDuelSnapshot({room,rom:nativeRom,players,store});
+  const {scratchSaves} = prepareCampaignDuelSnapshot({room,rom:players[0]?.rom,players,store});
   return duelPilot.reserveCampaign({room,players:players.map(member=>member.playerId),scratchSaves});
 }
 attachMapSocket(server, authenticateRoom, createStoryStore(root), {

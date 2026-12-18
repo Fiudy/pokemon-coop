@@ -1,4 +1,4 @@
-import { nativeRom } from './native-profile.js';
+import { isNativeRom } from './native-profile.js';
 
 const presenceWindowMs = 3500;
 const direction = new Map([[1,[0,1]],[2,[0,-1]],[3,[-1,0]],[4,[1,0]]]);
@@ -18,7 +18,7 @@ export function canStartNativeInteraction(sender,target,now=Date.now()) {
   if (!sender || !target || sender===target ||
       (sender.id!==undefined && sender.id===target.id) ||
       typeof sender.code!=='string' || !sender.code || sender.code!==target.code ||
-      sender.rom!==nativeRom || target.rom!==nativeRom ||
+      !isNativeRom(sender.rom) || target.rom!==sender.rom ||
       !Number.isSafeInteger(now) || now<0 ||
       !recent(sender.last,now) || !recent(target.last,now)) return false;
 
