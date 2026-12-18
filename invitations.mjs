@@ -13,7 +13,7 @@ function isNearJanice(member, target) {
     !a.inBattle && !b.inBattle && !b.busy;
 }
 
-export function createInvitations(send, {reserveDuel, openTradeSession} = {}) {
+export function createInvitations(send, {reserveDuel, openTradeSession, validateNativeInteraction} = {}) {
   const byPlayer = new Map();
   const key = member => member.code + ':' + member.id;
   const roster = member => JSON.stringify(member.party?.party || []);
@@ -122,6 +122,18 @@ export function createInvitations(send, {reserveDuel, openTradeSession} = {}) {
       }
       if (data?.type === 'interaction_start') {
         const target = room.get(data.target);
+        if(validateNativeInteraction && ['trade','duel'].includes(data.mode)){
+          if(data.source!=='native-field'||!validateNativeInteraction(member,target)){
+            send(member.ws,{type:'interaction_error',message:'Fique de frente para o outro jogador no jogo e aperte A.'});
+            return true;
+          }
+          if(data.mode==='duel'){
+            // The existing reserveDuel launches the training page. It is not
+            // a same-game native handoff and must not qualify here.
+            send(member.ws,{type:'interaction_error',message:'O duelo nesta sala ainda não está disponível no jogo.'});
+            return true;
+          }
+        }
         const trainer = data.trainer === 'route3-janice' ? trainerName : undefined;
         if (data.trainer !== undefined && (!trainer || data.mode !== 'npc-duo' || !isNearJanice(member, target))) {
           send(member.ws, { type: 'interaction_error', message: 'O parceiro precisa estar livre e próximo na Rota 3.' });
@@ -155,7 +167,8 @@ export function createInvitations(send, {reserveDuel, openTradeSession} = {}) {
         if (invite.mode === 'duel' && reserveDuel && invite.from.rom === nativeRom) {
           const seats=reserveDuel();
           finish(invite,seats ? 'duel_ready' : 'duel_busy',seats);
-        } else if (invite.mode !== 'trade') finish(invite, 'accepted');
+        } else if (invite.mode === 'duel') finish(invite, 'duel_unavailable');
+        else if (invite.mode !== 'trade') finish(invite, 'accepted');
         else {
           clearTimeout(invite.timer);
           if(openTradeSession && invite.from.rom===nativeRom){

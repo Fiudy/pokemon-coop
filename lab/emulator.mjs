@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { buildDuelSave } from './duel-fixture.mjs';
+import { nativeSymbols } from '../native-profile.js';
 import vm from 'node:vm';
 
 export const width = 240;
@@ -12,15 +13,15 @@ export async function loadEngine(directory, players = 2) {
   return loadCore(directory, players);
 }
 
-export async function loadDuelEngine(directory, romFile, { scratchSaves } = {}) {
+export async function loadDuelEngine(directory, romFile, { scratchSaves, scratchMailbox = false } = {}) {
   if (scratchSaves !== undefined) {
     assert.ok(Array.isArray(scratchSaves) && scratchSaves.length === 2
       && Array.from(scratchSaves).every(save => save instanceof Uint8Array && save.byteLength === 0x20000),
     'Expected two disposable 128 KiB arena saves');
   }
-  return loadCore(directory, 2, romFile, scratchSaves);
+  return loadCore(directory, 2, romFile, scratchSaves, scratchMailbox);
 }
-async function loadCore(directory, players, romFile, scratchSaves) {
+async function loadCore(directory, players, romFile, scratchSaves, scratchMailbox = false) {
   const read = (name) => readFile(resolve(directory, name));
   const [glue, binary, diagnosticRom] = await Promise.all([
     read('mgba-splitscreen-web.js'), read('mgba-splitscreen-web.wasm'), romFile ? readFile(romFile) : read('linktest.gba'),
@@ -57,13 +58,41 @@ async function loadCore(directory, players, romFile, scratchSaves) {
       assert.equal(api._mgs_import_save(seat, address, save.length), 0, 'Fixture SRAM import failed');
     } finally { api._free(address); }
   }
+  function snapshot(seat) {
+    const size = api._mgs_save_state(seat);
+    assert.ok(size >= 0x61000, 'Expected mGBA GBA snapshot');
+    const address = api._mgs_state_ptr();
+    return api.HEAPU8.slice(address, address + size);
+  }
+
   return {
-    snapshot(seat) {
-      const size = api._mgs_save_state(seat);
-      assert.ok(size >= 0x61000, 'Expected mGBA GBA snapshot');
-      const address = api._mgs_state_ptr();
-      return api.HEAPU8.slice(address, address + size);
-    },
+    snapshot,
+    ...(romFile && scratchMailbox ? {updateScratchMailbox(seat,write) {
+      // Test-only transport: both scratch ROMs still execute real controller input and scripts.
+      // Do not mutate callbacks, outgoing invite/request/answer sequence, or any other RAM.
+      const state = snapshot(seat);
+      const bytes = new DataView(state.buffer,state.byteOffset,state.byteLength);
+      assert.equal(bytes.getUint32(0x19000 + nativeSymbols.main - 0x03000000 + 4,true) & ~1,
+        nativeSymbols.overworld,'Scratch mailbox transport requires an active field, not a linked session');
+      const offset = 0x21000 + nativeSymbols.mailbox - 0x02000000;
+      assert.equal(bytes.getUint32(offset,true),0x434f4f50);
+      const original = state.slice(offset,offset+164);
+      const updated = original.slice();
+      write(new DataView(updated.buffer,updated.byteOffset,updated.byteLength));
+      for (const [index,value] of updated.entries()) {
+        const canWrite=(index>=4&&index<8)||(index>=20&&index<=151)||index===160||index===161||
+          (index===163&&value===0);
+        if (!canWrite) assert.equal(value,original[index],'Cannot forge native outgoing mailbox fields');
+      }
+      state.set(updated,offset);
+      const address=api._malloc(state.byteLength);
+      assert.ok(address,'Cannot allocate scratch mailbox state');
+      try {
+        api.HEAPU8.set(state,address);
+        assert.equal(api._mgs_load_state_bytes(seat,address,state.byteLength),0,'Scratch mailbox state restore failed');
+      } finally { api._free(address); }
+      api._mgs_reset_sio();
+    }} : {}),
     exportSave(seat) {
       const size = api._mgs_export_save(seat);
       assert.ok(size > 0 && size <= 512 * 1024);

@@ -1,5 +1,5 @@
 import { nativeRom } from './native-profile.js';
-import { attachEmulatorPip } from './emulator-pip.js';
+import { attachCompactGame } from './compact-game.js';
 import { prepareCheckpoint } from './checkpoint.js';
 import { readMapState, startMap } from './map.js';
 import { joinedRoom, mapRoom, prepareRoomSave } from './rooms.js';
@@ -9,19 +9,24 @@ const romInput = document.querySelector('#rom');
 const loadButton = form.querySelector('button');
 const changeButton = document.querySelector('#change-rom');
 const game = document.querySelector('#game');
+const roomStart=document.querySelector('#room-start-rom');
 const status = document.querySelector('#status');
-const pipControls = document.querySelector('#emulator-pip-controls');
-const pip = attachEmulatorPip({
-  button: document.querySelector('#emulator-pip-toggle'),
-  status: document.querySelector('#emulator-pip-status'),
-  getCanvas() {
-    const source = window.EJS_emulator?.canvas;
-    return source && game.contains(source) ? source : game.querySelector('canvas');
-  },
+const compact = attachCompactGame({
+  button: document.querySelector('#compact-mode'),
+  windowButton: document.querySelector('#compact-window'),
+  status: document.querySelector('#compact-status'),
 });
 
+// The small window starts its own game only from the idle launcher. The
+// launcher does not start another runtime or switch rooms while it owns it.
+document.querySelector('#room-form').addEventListener('submit', event => {
+  if (!compact.canStart()) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+
 changeButton.addEventListener('click', () => {
-  pip.destroy();
   const url = new URL(location.href);
   if (joinedRoom) url.searchParams.set('rom', 'manual');
   location.assign(url.href);
@@ -38,6 +43,9 @@ async function loadRom(rom, automatic) {
     return;
   }
 
+  if (!compact.markStarting()) return;
+
+  if(roomStart)roomStart.hidden=true;
   loadButton.disabled = true;
   romInput.disabled = true;
   status.textContent = 'Preparando o emulador…';
@@ -79,8 +87,6 @@ async function loadRom(rom, automatic) {
         status.textContent = automatic ? 'ROM Coop carregada. Iniciando…' : 'Use o botão do emulador para iniciar o jogo.';
       },
       async EJS_onGameStart() {
-        pipControls.hidden = false;
-        pip.refresh();
         status.textContent = joinedRoom ? 'Em jogo na sala.' : 'Em jogo. Os saves ficam neste navegador.';
         try {
           const manager = window.EJS_emulator.gameManager;
@@ -96,6 +102,7 @@ async function loadRom(rom, automatic) {
     const loader = document.createElement('script');
     loader.src = emulatorPath + 'loader.js';
     loader.addEventListener('error', () => {
+      compact.markIdle();
       window.clearTimeout(timeout);
       status.textContent = 'Não foi possível baixar o emulador. Use “Trocar ROM” para tentar novamente.';
     });
@@ -104,6 +111,7 @@ async function loadRom(rom, automatic) {
     changeButton.hidden = false;
     document.head.append(loader);
   } catch (error) {
+    compact.markIdle();
     status.textContent = error.message;
     romInput.disabled = false;
     loadButton.disabled = false;
@@ -112,6 +120,8 @@ async function loadRom(rom, automatic) {
 
 
 async function loadDefaultRom() {
+  if(!compact.canStart() || roomStart?.disabled)return;
+  if(roomStart)roomStart.disabled=true;
   status.textContent = 'Baixando ROM Coop da sala…';
   form.hidden = true;
   try {
@@ -123,10 +133,18 @@ async function loadDefaultRom() {
   } catch (error) {
     status.textContent = error.message;
   } finally {
-    if (game.hidden) form.hidden = false;
+    if (game.hidden) {
+      form.hidden=false;
+      if(roomStart){roomStart.disabled=false;roomStart.hidden=false;}
+    }
   }
 }
 
-if (joinedRoom && new URLSearchParams(location.search).get('rom') !== 'manual') {
-  loadDefaultRom();
+const entryOptions=new URLSearchParams(location.search);
+if(joinedRoom && entryOptions.get('rom')!=='manual'){
+  if(roomStart){
+    roomStart.hidden=false;
+    roomStart.addEventListener('click',loadDefaultRom);
+  }
+  if(entryOptions.get('janela')==='compacta')loadDefaultRom();
 }

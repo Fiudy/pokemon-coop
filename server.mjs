@@ -16,7 +16,7 @@ const assets = new Map(
       ["/", "index.html", "text/html"],
       ["/style.css", "style.css", "text/css"],
       ["/app.js", "app.js", "text/javascript"],
-      ["/emulator-pip.js", "emulator-pip.js", "text/javascript"],
+      ["/compact-game.js", "compact-game.js", "text/javascript"],
       ["/native-profile.js", "native-profile.js", "text/javascript"],
       ["/map.js", "map.js", "text/javascript"],
       ["/invitations.js", "invitations.js", "text/javascript"],
