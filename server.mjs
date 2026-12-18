@@ -4,6 +4,8 @@ import { attachMapSocket } from "./map-server.mjs";
 import { checkpointRoute } from "./checkpoint-server.mjs";
 import { nativeRom } from "./native-profile.js";
 import { attachDuelPilot } from "./lab/duel-gateway.mjs";
+import { createRoomSaveSnapshotRepository } from "./lab/campaign-duel-repository.mjs";
+import { campaignDuelSaveKey, prepareCampaignDuelSnapshot } from "./lab/campaign-duel-snapshot.mjs";
 import { randomBytes, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +19,9 @@ const assets = new Map(
       ["/style.css", "style.css", "text/css"],
       ["/app.js", "app.js", "text/javascript"],
       ["/compact-game.js", "compact-game.js", "text/javascript"],
+      ["/campaign-duel-client.js", "campaign-duel-client.js", "text/javascript"],
+      ["/campaign-duel-pause.js", "campaign-duel-pause.js", "text/javascript"],
+      ["/campaign-duel-surface.js", "campaign-duel-surface.js", "text/javascript"],
       ["/native-profile.js", "native-profile.js", "text/javascript"],
       ["/map.js", "map.js", "text/javascript"],
       ["/invitations.js", "invitations.js", "text/javascript"],
@@ -229,12 +234,28 @@ const server = createServer(async (req, res) => {
       });
   }
 });
-const duelPilot = duelAssets && defaultRom ? attachDuelPilot(server, {assets:duelAssets,rom:romFile}) : null;
-attachMapSocket(server, async (code, secret) => {
+async function authenticateRoom(code, secret) {
+  if (!/^[a-f0-9]{16}$/.test(code) || !/^[a-f0-9]{48}$/.test(secret)) return null;
   const id = hash(secret);
   const profile = await readOptional(join(root, code, id + ".json"));
   return profile && { id, name: JSON.parse(profile).name };
-}, createStoryStore(root), {reserveDuel:duelPilot?.reserve});
+}
+
+const campaignEnabled = process.env.POKECOOP_CAMPAIGN_DUEL === "1";
+const duelPilot = duelAssets && defaultRom ? attachDuelPilot(server, {
+  assets:duelAssets,rom:romFile,authenticateCampaign:campaignEnabled ? authenticateRoom : undefined,
+}) : null;
+const repository = createRoomSaveSnapshotRepository({root,writes,readOptional});
+async function prepareCampaignDuel({room,players,isCurrent}) {
+  const store = await repository.capture(players.map(member => campaignDuelSaveKey(room,member.playerId)));
+  if (!isCurrent()) return null;
+  const {scratchSaves} = prepareCampaignDuelSnapshot({room,rom:nativeRom,players,store});
+  return duelPilot.reserveCampaign({room,players:players.map(member=>member.playerId),scratchSaves});
+}
+attachMapSocket(server, authenticateRoom, createStoryStore(root), {
+  reserveDuel:duelPilot?.reserve,
+  prepareCampaignDuel:campaignEnabled && duelPilot ? prepareCampaignDuel : undefined,
+});
 server.listen(Number(process.env.PORT || 80), process.env.HOST || "0.0.0.0", () => {
   console.info("PokéCoop HTTP port:",server.address().port);
 });

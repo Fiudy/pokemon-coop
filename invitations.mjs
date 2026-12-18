@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { nativeRom } from './native-profile.js';
+import {
+  authorizeNativeDuelStart, authorizeNativeDuelReply, isCurrentNativeDuelMember, isCurrentNativeDuelPair,
+  isAcknowledgedDuelRevision, campaignDuelTickets,
+} from './lab/native-invitation-gate.mjs';
 
 const modes = new Set(['trade', 'duel', 'npc-duo']);
 const ttl = 30000;
+const campaignPrepareTtl = 25000;
 const trainerName = 'Janice · Rota 3';
 
 function isNearJanice(member, target) {
@@ -13,8 +18,12 @@ function isNearJanice(member, target) {
     !a.inBattle && !b.inBattle && !b.busy;
 }
 
-export function createInvitations(send, {reserveDuel, openTradeSession, validateNativeInteraction} = {}) {
+export function createInvitations(send, {
+  reserveDuel, openTradeSession, validateNativeInteraction, prepareCampaignDuel, now=Date.now,
+} = {}) {
+  const campaignEnabled = typeof prepareCampaignDuel==='function';
   const byPlayer = new Map();
+  const handoffs = new Map();
   const key = member => member.code + ':' + member.id;
   const roster = member => JSON.stringify(member.party?.party || []);
 
@@ -46,7 +55,90 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
     }
   }
 
+  const participants = invite => [invite.from,invite.to];
+  const tracked = invite => participants(invite).every(member=>byPlayer.get(key(member))===invite);
+  function release(invite) {
+    clearTimeout(invite.timer);
+    for (const member of participants(invite)) {
+      if (byPlayer.get(key(member))===invite) byPlayer.delete(key(member));
+    }
+  }
+
+  function cancelCampaign(invite,reason) {
+    if (!tracked(invite)) return;
+    const pending=invite.status==='pending';
+    invite.status='cancelled';
+    release(invite);
+    for (const member of participants(invite)) {
+      if (pending) send(member.ws,{type:'interaction_invite',id:invite.id,mode:invite.mode,status:reason,nativeCampaign:true});
+      send(member.ws,{type:'campaign_duel_cancel',id:invite.id,reason});
+    }
+  }
+
+  function beginCampaign(invite) {
+    clearTimeout(invite.timer);
+    invite.status='preparing';
+    invite.ready=new Map();
+    invite.expiresAt=now()+campaignPrepareTtl;
+    invite.timer=setTimeout(()=>cancelCampaign(invite,'expired'),campaignPrepareTtl);
+    invite.timer.unref();
+    for (const member of participants(invite)) {
+      send(member.ws,{type:'interaction_invite',id:invite.id,mode:invite.mode,status:'campaign_preparing',nativeCampaign:true});
+      send(member.ws,{type:'campaign_duel_prepare',id:invite.id});
+    }
+  }
+
+  function discardCampaignSession(session) {
+    try { Promise.resolve(session?.cancel?.()).catch(()=>{}); }
+    catch { /* A broken session is never sent to a client. */ }
+  }
+
+  function cancelHandoff(handoff, reason) {
+    if (handoffs.get(handoff.invite.id)!==handoff) return;
+    handoffs.delete(handoff.invite.id);
+    clearTimeout(handoff.timer);
+    discardCampaignSession(handoff.session);
+    for (const member of participants(handoff.invite)) {
+      send(member.ws,{type:'campaign_duel_cancel',id:handoff.invite.id,reason});
+    }
+  }
+
+  async function launchCampaign(room,invite) {
+    const isCurrent=()=>invite.status==='launching' && tracked(invite) &&
+      invite.expiresAt>now() && isCurrentNativeDuelPair(room,invite.from,invite.to);
+    let session;
+    try {
+      const players=participants(invite).map(member=>Object.freeze({
+        playerId:member.id,room:member.code,rom:member.rom,saveRevision:invite.ready.get(member),
+      }));
+      session=await prepareCampaignDuel({room:invite.from.code,players:Object.freeze(players),isCurrent});
+      const tickets=campaignDuelTickets(session);
+      if (!isCurrent() || !tickets) {
+        discardCampaignSession(session);
+        cancelCampaign(invite,invite.expiresAt<=now()?'expired':!isCurrent()?'disconnected':'unavailable');
+        return;
+      }
+      invite.status='opened';
+      release(invite);
+      // A browser may refuse the lens or fail to open its WebSocket after
+      // ticket delivery. Let either original participant cancel the handoff.
+      const handoff = {invite,session};
+      handoff.timer = setTimeout(()=>handoffs.delete(invite.id),15000);
+      handoff.timer.unref();
+      handoffs.set(invite.id,handoff);
+      participants(invite).forEach((member,seat)=>send(member.ws,{
+        type:'campaign_duel_open',id:invite.id,ticket:tickets[seat],
+      }));
+    } catch (error) {
+      discardCampaignSession(session);
+      const reason = ['DUEL_SAVE_CHANGED','DUEL_SAVE_BUSY'].includes(error?.code) ? 'save_changed'
+        : error?.code === 'DUEL_SAVE_INVALID' ? 'invalid_team' : 'unavailable';
+      cancelCampaign(invite,reason);
+    }
+  }
+
   function finish(invite, status, seats) {
+    if (invite.nativeCampaign) return cancelCampaign(invite,status);
     clearTimeout(invite.timer);
     for (const member of [invite.from, invite.to]) {
       byPlayer.delete(key(member));
@@ -73,6 +165,44 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
       publishTrade(invite);
     },
     handle(room, member, data) {
+      if (['campaign_duel_ready','campaign_duel_cancel'].includes(data?.type)) {
+        const handoff=handoffs.get(data.id);
+        if (data.type==='campaign_duel_cancel' && handoff &&
+            participants(handoff.invite).includes(member) && isCurrentNativeDuelMember(room,member)) {
+          cancelHandoff(handoff,'cancelled');
+          return true;
+        }
+        const invite=byPlayer.get(key(member));
+        if (!invite?.nativeCampaign || invite.id!==data.id ||
+            !['preparing','launching'].includes(invite.status) ||
+            !participants(invite).includes(member) || !isCurrentNativeDuelMember(room,member)) return true;
+        if (invite.expiresAt<=now()) {
+          cancelCampaign(invite,'expired');
+          return true;
+        }
+        if (data.type==='campaign_duel_cancel') {
+          cancelCampaign(invite,'cancelled');
+          return true;
+        }
+        if (!isCurrentNativeDuelPair(room,invite.from,invite.to)) {
+          cancelCampaign(invite,'disconnected');
+          return true;
+        }
+        if (!isAcknowledgedDuelRevision(data.revision)) {
+          cancelCampaign(invite,'invalid_revision');
+          return true;
+        }
+        if (invite.ready.has(member)) {
+          if (invite.ready.get(member)!==data.revision) cancelCampaign(invite,'save_changed');
+          return true;
+        }
+        invite.ready.set(member,data.revision);
+        if (invite.ready.size===2) {
+          invite.status='launching';
+          void launchCampaign(room,invite);
+        }
+        return true;
+      }
       if (['trade_offer', 'trade_confirm', 'trade_cancel'].includes(data?.type)) {
         const invite = byPlayer.get(key(member));
         if (!invite?.offers || invite.id !== data.id) return true;
@@ -122,7 +252,18 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
       }
       if (data?.type === 'interaction_start') {
         const target = room.get(data.target);
-        if(validateNativeInteraction && ['trade','duel'].includes(data.mode)){
+        const nativeCampaign=campaignEnabled && data.mode==='duel';
+        if (data.mode==='duel' && data.source==='native-field' && !campaignEnabled) {
+          send(member.ws,{type:'interaction_error',nativeCampaign:true,message:'O amistoso no jogo ainda não está habilitado nesta sala.'});
+          return true;
+        }
+        if(nativeCampaign){
+          const permission=authorizeNativeDuelStart({room,from:member,to:target,message:data,now:now(),campaignEnabled});
+          if(!permission.ok){
+            send(member.ws,{type:'interaction_error',nativeCampaign:true,message:'Fique de frente para o outro jogador no jogo e aperte A.'});
+            return true;
+          }
+        } else if(validateNativeInteraction && ['trade','duel'].includes(data.mode)){
           if(data.source!=='native-field'||!validateNativeInteraction(member,target)){
             send(member.ws,{type:'interaction_error',message:'Fique de frente para o outro jogador no jogo e aperte A.'});
             return true;
@@ -144,7 +285,8 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
           send(member.ws, { type: 'interaction_error', message: 'Jogador indispon?vel para este convite.' });
           return true;
         }
-        const invite = { id: randomUUID(), from: member, to: target, mode: data.mode, trainer };
+        const invite = { id: randomUUID(), from: member, to: target, mode: data.mode, trainer,
+          nativeCampaign,source:data.source,status:'pending',expiresAt:now()+ttl };
         invite.timer = setTimeout(() => finish(invite, 'expired'), ttl);
         invite.timer.unref();
         for (const participant of [member, target]) {
@@ -153,6 +295,7 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
           send(participant.ws, {
             type: 'interaction_invite', id: invite.id, mode: invite.mode,
             status: 'pending', incoming, nickname: incoming ? member.name : target.name, trainer,
+            ...(nativeCampaign ? {nativeCampaign:true} : {}),
           });
         }
         return true;
@@ -161,6 +304,16 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
       if (data?.type !== 'interaction_reply') return false;
       const invite = byPlayer.get(key(member));
       if (!invite || invite.id !== data.id || invite.offers) return true;
+      if (invite.nativeCampaign) {
+        const permission=authorizeNativeDuelReply({room,invite,member,message:data,now:now(),campaignEnabled});
+        if (permission.ok) {
+          if (permission.action==='accept') beginCampaign(invite);
+          else cancelCampaign(invite,permission.action==='decline'?'declined':'cancelled');
+        } else if (['unavailable','invalid_pair','expired'].includes(permission.reason)) {
+          cancelCampaign(invite,permission.reason);
+        }
+        return true;
+      }
       if (member === invite.from && data.action === 'cancel') finish(invite, 'cancelled');
       if (member === invite.to && data.action === 'decline') finish(invite, 'declined');
       if (member === invite.to && data.action === 'accept') {
@@ -196,6 +349,9 @@ export function createInvitations(send, {reserveDuel, openTradeSession, validate
       return true;
     },
     disconnect(member) {
+      for (const handoff of handoffs.values()) {
+        if (participants(handoff.invite).includes(member)) cancelHandoff(handoff,'disconnected');
+      }
       const invite = byPlayer.get(key(member));
       if (invite && [invite.from, invite.to].includes(member)) finish(invite, 'disconnected');
     },
