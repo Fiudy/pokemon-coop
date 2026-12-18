@@ -39,7 +39,10 @@ export function attachDuelPilot(server, { assets, rom, spawn } = {}) {
       if(!seat){
         if(!/^[a-f0-9]{48}$/.test(value))return ws.close(1008);
         seat=pilot.connect(value,peer);
-        if(!seat)return ws.close(1008);
+        if(!seat){
+          // An abrupt drop can leave the original socket alive until heartbeat eviction.
+          return pilot.seatOccupied(value) ? ws.close(4009,'Seat still connected') : ws.close(1008);
+        }
         clearTimeout(timeout);
       } else if(/^\d{1,4}$/.test(value)) seat.input(Number(value));
     });

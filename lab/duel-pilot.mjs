@@ -57,6 +57,11 @@ export function createDuelPilot({ spawn, setTimer = defaultTimer, clearTimer = c
       m.deadline=setTimer(()=>finish(m,'join_timeout'),90000);
       return tickets.map(value=>'/duel#'+value);
     },
+    seatOccupied(ticket) {
+      if (!match || typeof ticket !== 'string') return false;
+      const seat = match.tickets.indexOf(ticket);
+      return seat >= 0 && Boolean(match.peers[seat]);
+    },
     connect(ticket,peer) {
       if(!match || typeof ticket!=='string')return null;
       const m=match, seat=m.tickets.indexOf(ticket);

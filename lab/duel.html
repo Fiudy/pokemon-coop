@@ -38,6 +38,7 @@
         mask=0;
         seat=undefined;
         if(stopped)return;
+        // 4009 is temporary: the server is still waiting for the old socket to close.
         if(code===1008 || code===1000 || (retryUntil.value && Date.now()>retryUntil.value)){
           status.textContent='Vaga indisponível. Volte à sala para pedir outro convite.';
           return;

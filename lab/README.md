@@ -93,3 +93,15 @@ No teste manual, use dois perfis de navegador para a sala (abas do mesmo perfil 
 - [ws](https://github.com/websockets/ws#how-to-detect-and-close-broken-connections): dependência já existente e reaproveitada; ping/pong identifica quedas sem fechamento limpo. Frames atrasados são descartados quando o socket tem dados na fila.
 - [Pion WebRTC](https://github.com/pion/webrtc/tree/main/examples/play-from-disk): avaliado como opção para vídeo comprimido e Internet. Não foi integrado: o piloto mantém a mesma origem, o WebSocket existente e execução local.
 - **Skills:** Brainstorming e Writing Plans para delimitar treino vs. campanha; Test-Driven Development para vaga, aceite e reconexão; Systematic Debugging para corrigir a limpeza do temporizador; Verification Before Completion para rodar integração real e preservar saves byte a byte.
+
+## Aceite do piloto em duas máquinas (LAN privada)
+
+Use um host de teste e um segundo computador na mesma rede privada autorizada. Parta do servidor integrado acima, nunca de `lab/run.mjs`, que não autentica jogadores.
+
+1. No host, configure `ROOM_DATA` como diretório descartável, mantenha a ROM e os artefatos locais, e altere `HOST` de `127.0.0.1` para o IPv4 privado da interface de teste. Use uma única porta temporária livre para o piloto; não substitua a instância normal. Não encaminhe portas no roteador nem use túnel público.
+2. Nos dois computadores, abra o mesmo endereço privado do host. Use nomes fictícios, entre na mesma sala e aceite o convite de duelo. Não compartilhe a URL individual do duelo.
+3. Conclua um 1v1 de treino. Em uma segunda partida, desconecte o Wi-Fi do segundo computador durante a escolha de golpe e reconecte. O primeiro precisa ver a pausa e o segundo deve voltar à mesma vaga. Se o socket antigo ainda estiver ativo, a tela deve continuar tentando, sem bloquear a reconexão nem mover o controle para outro jogador.
+4. Repita a queda e espere mais de 30 segundos **após a pausa aparecer** no primeiro computador. O duelo deve encerrar sem vitória registrada; a sala deve aceitar um novo convite. A detecção de perda de rede pode levar alguns segundos antes de a janela de 30 segundos começar.
+5. Confirme que os saves descartáveis permanecem idênticos (SHA-256 antes/depois), guarde apenas os resultados do teste e encerre o servidor de QA. Não anexe ROM, saves, links individuais ou IP privado ao PR.
+
+Registre os navegadores e o resultado de cada rodada. Duas abas ou dois processos no mesmo PC não substituem esse aceite.
