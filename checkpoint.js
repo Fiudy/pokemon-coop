@@ -1,6 +1,38 @@
 import { checkpointFormat, inspectCheckpoint } from './checkpoint-format.js';
+import { nativeRom, nativeSymbols } from './native-profile.js';
 
 const status = () => document.querySelector('#checkpoint-status');
+
+function isWhiteoutRecovery(sample, rom) {
+  const { state, bytes } = sample;
+  if (rom !== nativeRom || !state.active || !state.busy || state.fading ||
+      state.fieldMenu || state.movementState !== 'idle' || !inspectCheckpoint(bytes)) return false;
+  // IWRAM sScriptContext1 and the return-address range of the two recovery
+  // scripts for the pinned ROM, not an inference from map or battle status.
+  // Include nested healing and message calls, but never the field-poison script.
+  const ram = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const iwram = address => 16 + 0x19000 + address - 0x03000000;
+  // Before the script begins, a native task prints the recovery notice. Its
+  // two text phases already have the final map/position and a valid window.
+  const taskBase = iwram(nativeSymbols.tasks);
+  for (let i = 0; i < 16; i++) {
+    const task = taskBase + i * 40;
+    if (ram.getUint8(task + 4) && (ram.getUint32(task, true) & ~1) === nativeSymbols.whiteoutHealTask) {
+      const phase = ram.getUint16(task + 8, true);
+      if (phase === 1 || phase === 4) return true;
+    }
+  }
+  const context = iwram(nativeSymbols.scriptContext);
+  const depth = ram.getUint8(context);
+  const mode = ram.getUint8(context + 1);
+  if (depth > 20 || (mode !== 1 && mode !== 2)) return false;
+  const inRecovery = ptr => ptr >= nativeSymbols.whiteoutHealScript && ptr < nativeSymbols.fieldPoisonScript;
+  if (inRecovery(ram.getUint32(context + 8, true))) return true;
+  for (let i = 0; i < depth; i++) {
+    if (inRecovery(ram.getUint32(context + 12 + i * 4, true))) return true;
+  }
+  return false;
+}
 
 function checkpointDatabase() {
   return new Promise((resolve, reject) => {
@@ -51,7 +83,14 @@ export async function prepareCheckpoint(room, rom, save) {
   const rev = save.revision();
   const candidates = [remote, local].filter(entry => entry && entry.meta.format === checkpointFormat &&
     entry.meta.saveRevision === rev && inspectCheckpoint(entry.bytes));
-  candidates.sort((a, b) => b.meta.updatedAt - a.meta.updatedAt);
+  candidates.sort((a, b) => {
+    const left = a.meta, right = b.meta;
+    if (left.captureSession && left.captureSession === right.captureSession &&
+        Number.isSafeInteger(left.captureSequence) && Number.isSafeInteger(right.captureSequence)) {
+      return right.captureSequence - left.captureSequence;
+    }
+    return right.updatedAt - left.updatedAt;
+  });
   const selected = candidates[0];
 
   let paused = bypass;
@@ -65,10 +104,16 @@ export async function prepareCheckpoint(room, rom, save) {
   let returningFromBattle = false;
   let latest;
   let dirty = false;
+  let urgent = false;
+  let recoveryKey;
+  const captureSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+    byte.toString(16).padStart(2, '0')).join('');
+  let captureSequence = 0;
 
   async function upload() {
     if (!dirty || pending || paused || duelHold || !latest || !remoteRevision) return;
     const current = latest;
+    urgent = false;
     pending = (async () => {
       try {
         const response = await request('PUT', current, remoteRevision, AbortSignal.timeout(5000));
@@ -83,6 +128,7 @@ export async function prepareCheckpoint(room, rom, save) {
       } finally {
         lastUpload = performance.now();
         pending = null;
+        if (urgent) void upload();
       }
     })();
     await pending;
@@ -94,7 +140,7 @@ export async function prepareCheckpoint(room, rom, save) {
     latest = {
       bytes: sample.bytes,
       meta: { format: checkpointFormat, source, mapGroup, mapNum, x, y, elevation,
-        updatedAt: Date.now(), saveRevision: save.revision() },
+        updatedAt: Date.now(), saveRevision: save.revision(), captureSession, captureSequence: ++captureSequence },
     };
     dirty = true;
     lastKey = [mapGroup, mapNum, x, y, elevation, latest.meta.saveRevision].join(':');
@@ -177,6 +223,21 @@ export async function prepareCheckpoint(room, rom, save) {
           if (!sample) return;
           const state = sample.state;
           const now = performance.now();
+          if (isWhiteoutRecovery(sample, rom)) {
+            const keyNow = [state.mapGroup, state.mapNum, state.x, state.y, state.elevation, save.revision()].join(':');
+            if (keyNow !== recoveryKey) {
+              record(sample, 'battle', now);
+              recoveryKey = keyNow;
+              urgent = true;
+              void upload();
+            } else if (dirty && now - lastUpload >= period) {
+              void upload();
+            }
+            returningFromBattle = false;
+            stableSince = 0;
+            return;
+          }
+          recoveryKey = undefined;
           if (!state.active || state.busy || state.fading) {
             if (state.inBattle) returningFromBattle = true;
             stableSince = 0;
