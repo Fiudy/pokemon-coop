@@ -12,6 +12,7 @@ import { nativeRom } from '../native-profile.js';
 import { createTradeConsent } from './trade-consent.mjs';
 import { fingerprintPartyRecord, settleNativeTrade } from './trade-native-settlement.mjs';
 import { TradeStore } from './trade-transaction.mjs';
+import { TradeJobQueue } from './trade-jobs.mjs';
 
 const assets = process.env.POKECOOP_LINK_ASSETS;
 const rom = process.env.POKECOOP_FIRERED_ROM;
@@ -28,7 +29,7 @@ test('native Cable Club swaps both selected Pokémon and restores them after dur
   const temp = resolve(tmpdir());
   const path = await mkdtemp(join(temp,'pokecoop-native-trade-'));
   const db = join(path, 'saves.sqlite');
-  let engine, store;
+  let engine, store, jobs;
   try {
     store = new TradeStore(db);
     const players = ['alex-qa','blair-qa'];
@@ -48,6 +49,13 @@ test('native Cable Club swaps both selected Pokémon and restores them after dur
     assert.equal(consent.confirm({playerId:players[0],proposal}).status,'confirmed');
     const {grant} = consent.confirm({playerId:players[1],proposal});
     assert.ok(grant);
+    const queuePath=join(path,'jobs.sqlite');
+    jobs=new TradeJobQueue(queuePath);
+    assert.equal(jobs.enqueue(grant).status,'enqueued');
+    jobs.close(); jobs=new TradeJobQueue(queuePath);
+    const task=jobs.claimNext({leaseMs:180000});
+    assert.equal(task.status,'claimed');
+    assert.deepEqual(task.grant,grant,'restart before dispatch retains the same authenticated authorization');
 
     engine = await loadDuelEngine(assets,rom,{scratchSaves:fixtures});
     const outputs = playNativeTrade(engine,{expectedInitial,expectedFinal});
@@ -58,6 +66,8 @@ test('native Cable Club swaps both selected Pokémon and restores them after dur
     assert.deepEqual(settleNativeTrade(store,{grant,before,outputs}),{revisions:[2,2],replayed:false});
     store.close(); store = new TradeStore(db);
     assert.deepEqual(settleNativeTrade(store,{grant,before,outputs}),{revisions:[2,2],replayed:true});
+    const receipt=store.getReceipt(task.grant.id,task.grant.proposal);
+    assert.equal(jobs.complete(task.grant.id,task.claimToken,receipt).status,'completed');
     const recovered = store.read(players);
     assert.deepEqual(recovered.map(seat=>seat.revision),[2,2]);
     assert.deepEqual(recovered.map(seat=>seat.bytes),outputs);
@@ -67,6 +77,7 @@ test('native Cable Club swaps both selected Pokémon and restores them after dur
   } finally {
     engine?.close();
     store?.close();
+    jobs?.close();
     assert.equal(dirname(path),temp);
     assert.match(basename(path),/^pokecoop-native-trade-[A-Za-z0-9]+$/);
     await rm(path,{recursive:true,force:true});

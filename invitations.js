@@ -85,9 +85,14 @@ export function showInvitations(send) {
         });
         if ([...team.options].some(option => option.value === String(selected))) team.value = selected;
         offer.disabled = !team.options.length;
-        confirm.disabled = !event.own || !event.partner || event.confirmed;
+        const retry = event.status === 'queue_unavailable';
+        confirm.textContent = retry ? 'Tentar registrar novamente' : 'Confirmar troca';
+        confirm.disabled = !event.own || !event.partner || (event.confirmed && !retry);
         summary.textContent = 'Você: ' + describe(event.own) + (event.confirmed ? ' (confirmou)' : '') +
           ' | ' + event.nickname + ': ' + describe(event.partner) + (event.partnerConfirmed ? ' (confirmou)' : '');
+        if (retry) summary.textContent += ' | A autorização ainda não foi registrada. Tente novamente.';
+        if (event.status === 'stale') summary.textContent += ' | A oferta ou o save mudou. Selecione e confirme novamente.';
+        if (event.status === 'queue_conflict') summary.textContent += ' | Não foi possível registrar esta troca.';
         if (!dialog.open) dialog.showModal();
         renderPlayers();
         return;
@@ -118,6 +123,9 @@ export function showInvitations(send) {
           duel_ready: 'Duelo de treino aceito. Abra o jogo em outra aba; os saves da campanha ficam intactos.',
           duel_busy: 'Já existe um duelo de treino em andamento. Tente novamente quando terminar.',
           accepted: 'Convite aceito. A integração com o jogo ainda está em desenvolvimento.',
+          trade_queued: 'Autorização registrada. A troca ainda não foi executada.',
+          trade_unavailable: 'Não foi possível abrir a troca nesta sala.',
+          trade_changed: 'A equipe mudou. Abra um novo convite para trocar.',
           expired: 'O convite expirou.',
           declined: 'Convite recusado.',
           cancelled: 'Convite cancelado.',

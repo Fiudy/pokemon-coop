@@ -13,7 +13,7 @@ function isNearJanice(member, target) {
     !a.inBattle && !b.inBattle && !b.busy;
 }
 
-export function createInvitations(send, {reserveDuel} = {}) {
+export function createInvitations(send, {reserveDuel, openTradeSession} = {}) {
   const byPlayer = new Map();
   const key = member => member.code + ':' + member.id;
   const roster = member => JSON.stringify(member.party?.party || []);
@@ -27,6 +27,21 @@ export function createInvitations(send, {reserveDuel} = {}) {
         partner: invite.offers.get(partner.id) ?? null, nickname: partner.name,
         confirmed: invite.confirmed.has(participant.id),
         partnerConfirmed: invite.confirmed.has(partner.id),
+      });
+    }
+  }
+
+  function publishNativeTrade(invite, status) {
+    const state=invite.nativeTrade.snapshot();
+    const participants=[invite.from,invite.to];
+    for(let i=0;i<2;i++){
+      const caller=participants[i], partner=participants[i^1];
+
+      send(caller.ws,{
+        type:'trade_state',id:invite.id,revision:state.version,status,
+        team:invite.nativeTrade.team(caller.id), own:invite.nativeTrade.offerPreview(caller.id),
+        partner:invite.nativeTrade.offerPreview(partner.id), nickname:partner.name,
+        confirmed:state.confirmed[i],partnerConfirmed:state.confirmed[i^1],
       });
     }
   }
@@ -45,6 +60,13 @@ export function createInvitations(send, {reserveDuel} = {}) {
       const invite = byPlayer.get(key(member));
       if (!invite?.offers || invite.rosters.get(member.id) === roster(member)) return;
       invite.rosters.set(member.id, roster(member));
+      if(invite.nativeTrade){
+        if(invite.nativeTrade.snapshot().phase==='open'){
+          invite.nativeTrade.cancel({playerId:member.id});
+          finish(invite,'trade_changed');
+        }
+        return;
+      }
       invite.offers.delete(member.id);
       invite.confirmed.clear();
       invite.revision++;
@@ -54,6 +76,25 @@ export function createInvitations(send, {reserveDuel} = {}) {
       if (['trade_offer', 'trade_confirm', 'trade_cancel'].includes(data?.type)) {
         const invite = byPlayer.get(key(member));
         if (!invite?.offers || invite.id !== data.id) return true;
+        if(invite.nativeTrade){
+          const session=invite.nativeTrade;
+          if(data.type==='trade_cancel'){
+            if(session.cancel({playerId:member.id}).status==='cancelled')finish(invite,'cancelled');
+            return true;
+          }
+          const state=session.snapshot();
+          if(data.revision!==state.version){
+            publishNativeTrade(invite,'stale');
+            return true;
+          }
+          const outcome=data.type==='trade_offer'
+            ? session.offer({playerId:member.id,version:state.version,slot:data.slot})
+            : session.confirm({playerId:member.id,proposal:state.proposal});
+          if(outcome.status==='queued')finish(invite,'trade_queued');
+          else if(outcome.status==='expired')finish(invite,'expired');
+          else publishNativeTrade(invite,outcome.status);
+          return true;
+        }
         if (data.type === 'trade_cancel') {
           finish(invite, 'cancelled');
           return true;
@@ -117,6 +158,15 @@ export function createInvitations(send, {reserveDuel} = {}) {
         } else if (invite.mode !== 'trade') finish(invite, 'accepted');
         else {
           clearTimeout(invite.timer);
+          if(openTradeSession && invite.from.rom===nativeRom){
+            try{
+              invite.nativeTrade=openTradeSession({id:invite.id,room:member.code,rom:member.rom,players:[invite.from.id,invite.to.id]});
+              if(!invite.nativeTrade)throw Error('Trade session unavailable');
+            }catch{
+              finish(invite,'trade_unavailable');
+              return true;
+            }
+          }
           invite.offers = new Map();
           invite.confirmed = new Set();
           invite.revision = 0;
@@ -126,7 +176,8 @@ export function createInvitations(send, {reserveDuel} = {}) {
           for (const player of [invite.from, invite.to]) {
             send(player.ws, { type: 'interaction_invite', id: invite.id, mode: 'trade', status: 'trade_open' });
           }
-          publishTrade(invite);
+          if(invite.nativeTrade)publishNativeTrade(invite,'open');
+          else publishTrade(invite);
         }
       }
       return true;

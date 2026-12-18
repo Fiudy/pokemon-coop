@@ -37,6 +37,8 @@ export class TradeStore {
   #upsert;
   #receipt;
   #insertReceipt;
+  #getProposal;
+  #insertProposal;
   #afterFirstWrite;
 
   constructor(path, { afterFirstWrite } = {}) {
@@ -65,6 +67,9 @@ export class TradeStore {
           second INTEGER NOT NULL
         ) STRICT;
       `);
+      this.#db.exec('CREATE TABLE IF NOT EXISTS trade_receipt_proposals (id TEXT PRIMARY KEY NOT NULL, proposal TEXT NOT NULL) STRICT');
+      this.#getProposal = this.#db.prepare('SELECT proposal FROM trade_receipt_proposals WHERE id = ?');
+      this.#insertProposal = this.#db.prepare('INSERT INTO trade_receipt_proposals(id, proposal) VALUES (?, ?)');
       this.#get = this.#db.prepare('SELECT revision, bytes FROM trade_saves WHERE key = ?');
       this.#upsert = this.#db.prepare(`
         INSERT INTO trade_saves(key, revision, bytes) VALUES (?, ?, ?)
@@ -136,7 +141,22 @@ export class TradeStore {
 
   // Stable id plus exact ordered request fingerprint. Same id + changed
   // arguments are rejected; successful replay never reevaluates stale CAS.
-  commit({ id, changes }) {
+  // Trusted worker lookup: recover commit evidence without regenerating native output.
+  getReceipt(id, proposal) {
+    identifier(id);
+    if (typeof proposal !== 'string' || !/^[0-9a-f]{64}$/.test(proposal)) throw new TypeError('Invalid exact proposal');
+    return this.#transaction(false, () => {
+      const bound = this.#getProposal.get(id);
+      if (bound?.proposal !== proposal) return null;
+      const receipt = this.#receipt.get(id);
+      return receipt ? { revisions:[receipt.first,receipt.second], replayed:true } : null;
+    });
+  }
+
+  commit({ id, changes, proposal }) {
+    if (proposal !== undefined && (typeof proposal !== 'string' || !/^[0-9a-f]{64}$/.test(proposal))) {
+      throw new TypeError('Invalid exact proposal');
+    }
     identifier(id);
     if (!Array.isArray(changes) || changes.length !== 2) throw new TypeError('Expected two save replacements');
     const updates = Array.from(changes, ({ key, expected, bytes }) =>
@@ -148,7 +168,9 @@ export class TradeStore {
     return this.#transaction(true, () => {
       const receipt = this.#receipt.get(id);
       if (receipt) {
-        if (receipt.digest !== digest) throw fault('TRADE_ID_CONFLICT', 'Trade ID already bound to different input');
+        if (receipt.digest !== digest || this.#getProposal.get(id)?.proposal !== proposal) {
+          throw fault('TRADE_ID_CONFLICT', 'Trade ID already bound to different input');
+        }
         return { revisions: [receipt.first, receipt.second], replayed: true };
       }
       for (const update of updates) this.#assertRevision(update);
@@ -156,6 +178,7 @@ export class TradeStore {
       this.#afterFirstWrite?.();
       const second = this.#write(updates[1]);
       this.#insertReceipt.run(id, digest, first, second);
+      if (proposal !== undefined) this.#insertProposal.run(id, proposal);
       return { revisions: [first, second], replayed: false };
     });
   }

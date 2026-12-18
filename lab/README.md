@@ -144,3 +144,11 @@ Essas funções permanecem fora das rotas ativas. Para integrar com a campanha, 
 `node --test lab/native-trade.test.mjs`, com `POKECOOP_LINK_ASSETS` e `POKECOOP_FIRERED_ROM` configurados: dois jogadores fictícios usam o balcão, o menu e as duas confirmações do próprio jogo. Confirmar só de um lado mantém as duas equipes originais. Depois da segunda confirmação, Jigglypuff entra no primeiro time e Pikachu no segundo, enquanto Rattata e Pidgey permanecem nos respectivos times. O teste espera os dois saves nativos avançarem, grava os dois resultados, reabre o banco, repete a mesma operação sem duplicar e abre novas instâncias de mGBA com as equipes trocadas. Nenhuma ROM ou save pessoal entra no teste.
 
 A próxima etapa é conectar esse fluxo ao convite em uma sala de teste, persistindo a autorização antes de despachar a partida. A prova acima não habilita as trocas nas salas que já estão em uso.
+
+### Convite da sala e recuperação da autorização
+
+A sala de teste usa o WebSocket de mapa e o mesmo gerenciador de convites. O adaptador de troca só existe quando injetado explicitamente pelo teste; o servidor do jogo normal não fornece esse adaptador. O WebSocket confirma que os participantes foram autenticados e que o terceiro jogador não recebe a proposta nem dados internos. A UI anuncia **Autorização registrada**, não **Troca concluída**, após os dois confirmarem e a fila SQLite aceitar a tarefa.
+
+A fila guarda a proposta autorizada sem guardar os arquivos de save. Um processo que reassume a tarefa só pode encerrar a autorização com sua própria reserva ainda válida. Se os saves já foram gravados mas a resposta se perdeu, o novo processo consulta o recibo atômico pelo identificador e pela proposta exata, sem repetir a troca no emulador. Os testes de fila derrubam subprocessos e reabrem o banco; o roteiro nativo reabre a fila antes de despachar, executa o Cable Club em saves fictícios e valida os dois times após continuar o jogo.
+
+Ainda fora das salas normais: integração do worker inteiramente pela rede, armazenamento dos saves canônicos, retomada do convite antes da segunda confirmação, revisão dos efeitos nativos fora da equipe, testes em dois navegadores e autorização para ligar o recurso aos saves atuais.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { buildDuelSave, checksum } from './duel-fixture.mjs';
 import { TradeStore } from './trade-transaction.mjs';
+import { TradeJobQueue } from './trade-jobs.mjs';
 import { createTradeConsent } from './trade-consent.mjs';
 import { fingerprintPartyRecord, settleNativeTrade } from './trade-native-settlement.mjs';
 
@@ -25,7 +26,7 @@ function fixture() {
     nextBank(target);
   });
   const before=inputs.map((bytes,i)=>({key:'seat-'+i,revision:1,bytes}));
-  const grant={id:'lab-exact-offer',room:'r1',rom:'pinned',proposal:'both-consented',
+  const grant={id:'lab-exact-offer',room:'r1',rom:'pinned',proposal:'e'.repeat(64),
     changes:before.map(({key,revision,bytes},i)=>({playerId:'p'+i,saveKey:key,saveRevision:revision,slot:0,
         fingerprint:fingerprintPartyRecord(bytes.subarray(at,at+100))}))};
   return {before,grant,outputs};
@@ -38,7 +39,7 @@ function isolated(run) {
     store=new TradeStore(join(dir,'saves.db'));
     const data=fixture();
     for(const x of data.before)store.put(x.key,null,x.bytes);
-    return run(store,data);
+    return run(store,data,dir);
   } finally {
     store?.close();
     if(dirname(dir)===temp && basename(dir).startsWith('pokecoop-native-settle-'))rmSync(dir,{recursive:true,force:true});
@@ -99,4 +100,24 @@ test('rejects an altered move even if the Pokémon and outer save checksums are 
   bytes.writeUInt16LE(checksum(bytes.subarray(section,section+0xf80)),section+0xff6);
   assert.throws(()=>settleNativeTrade(store,data),/unexpected boxed data/);
   assert.deepEqual(store.read(['seat-0','seat-1']).map(x=>x.revision),[1,1]);
+}));
+
+test('replacement worker can complete an already committed grant without rerunning the game',()=>isolated((store,data,dir)=>{
+  const queue=new TradeJobQueue(join(dir,'jobs.db'));
+  const grant={...data.grant,room:'a'.repeat(16),rom:'b'.repeat(64),proposal:'c'.repeat(64)};
+  try{
+    assert.equal(queue.enqueue(grant).status,'enqueued');
+    const first=queue.claim(grant.id,{now:1000,leaseMs:1000});
+    assert.equal(first.status,'claimed');
+    assert.deepEqual(settleNativeTrade(store,{...data,grant}),{revisions:[2,2],replayed:false});
+    // Simulate losing the worker between database commit and job completion.
+    const second=queue.claimNext({now:2000,leaseMs:1000});
+    assert.equal(second.status,'claimed');
+    assert.equal(store.getReceipt(grant.id,'d'.repeat(64)),null);
+    const receipt=store.getReceipt(grant.id,second.grant.proposal);
+    assert.deepEqual(receipt,{revisions:[2,2],replayed:true});
+    assert.equal(queue.complete(grant.id,second.claimToken,receipt,{now:2001}).status,'completed');
+    assert.equal(queue.claimNext({now:3001,leaseMs:1000}).status,'empty');
+    assert.deepEqual(store.read(['seat-0','seat-1']).map(x=>x.revision),[2,2]);
+  }finally{queue.close();}
 }));

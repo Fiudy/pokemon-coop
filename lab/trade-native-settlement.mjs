@@ -79,7 +79,7 @@ export function verifyNativeTradeOutputs({grant,before,outputs}) {
 // non-party side effects (e.g. Dex/flags) and handle trade evolution explicitly.
 export function settleNativeTrade(store,args) {
   verifyNativeTradeOutputs(args);
-  return store.commit({id:args.grant.id, changes:args.grant.changes.map(({saveKey,saveRevision},index)=>({
+  return store.commit({id:args.grant.id, proposal:args.grant.proposal, changes:args.grant.changes.map(({saveKey,saveRevision},index)=>({
     key:saveKey, expected:saveRevision, bytes:args.outputs[index],
   }))});
 }
