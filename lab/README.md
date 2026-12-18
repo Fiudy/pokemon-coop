@@ -105,3 +105,14 @@ Use um host de teste e um segundo computador na mesma rede privada autorizada. P
 5. Confirme que os saves descartáveis permanecem idênticos (SHA-256 antes/depois), guarde apenas os resultados do teste e encerre o servidor de QA. Não anexe ROM, saves, links individuais ou IP privado ao PR.
 
 Registre os navegadores e o resultado de cada rodada. Duas abas ou dois processos no mesmo PC não substituem esse aceite.
+
+## Onda seguinte: elegibilidade, times copiados e gravação recuperável
+
+Todos os itens abaixo usam dados sintéticos e ficam fora das rotas ativas do jogo. O piloto acessado pelo convite ainda abre apenas personagens de treino.
+
+- **Duelo:** o navegador diferencia sala vazia, jogo pausado, queda de conexão e expiração. Seu limite local de tentativa (45 s) cobre a detecção da queda mais os 30 s de reserva da vaga; não é o cronômetro do servidor. A página pode retornar à sala sem carregar o ticket.
+- **Time copiado:** `duel-campaign-party.mjs` extrai somente a equipe de FLASH1M (128 KiB), verifica os dois bancos rotativos, checksum dos setores e dos Pokémon, e só grava na cópia descartável do Cable Club. A prova de 1v1 usa um Pokémon diferente da fixture padrão e não devolve SRAM alguma à campanha. O formato de setores segue [pret/pokefirered: save.c](https://github.com/pret/pokefirered/blob/master/src/save.c). Isso não valida todos os IDs do jogo e não habilita o uso de saves de usuários. A integração ainda deve verificar a revisão da ROM, validar o conteúdo para a revisão exata, usar o mesmo identificador de save da sala e não tratar o checkpoint do emulador como FLASH.
+- **Troca:** o armazenamento do laboratório grava duas revisões e o recibo da operação em uma transação. Há provas de recuperação se o processo cair durante a gravação ou depois da confirmação no banco e antes da resposta. Ainda faltam consentimento ligado às revisões e à oferta exata, a troca nativa e migração coordenada de todos os leitores e gravadores. Não espelhar o banco em arquivos independentes.
+- **Janice:** a política separa jogadores elegíveis de ajudantes, rejeita resultados divergentes e não emite crédito em caso de derrota ou abandono. O resultado tem de vir do jogo, não do navegador. O módulo não inicia a batalha nem altera o save; ainda faltam 2v2 nativo e registro idempotente por jogador.
+
+Próximo aceite de jogo continua sendo duas máquinas físicas em LAN privada. A execução em loopback não substitui esse teste.
