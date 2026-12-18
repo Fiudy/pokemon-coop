@@ -57,7 +57,16 @@ O mailbox acrescenta a máscara de iniciais em +0x94, marcos em +0x95, versão e
 
 ## Interação no mapa
 
-Fique de frente para um jogador no mesmo mapa e pressione A. O menu nativo oferece convites de troca, duelo amistoso e dupla contra NPC. O destinatário pode aceitar ou recusar pelo diálogo do jogo quando estiver livre no mapa, ou pelo painel da sala. O convite coordena a intenção dos jogadores. As atividades que envolvem combate ou transferência de Pokémon ainda dependem da integração entre as partidas.
+Fique de frente para outro jogador no mesmo mapa e pressione **A**. Escolha **Friendly duel** no menu da ROM. O outro jogador aceita ou recusa na tela do FireRed. Não há painel de convites, modal de troca ou aba nova para responder.
+
+No amistoso 1v1, os dois usam as equipes do último save pelo menu do FireRed já sincronizado com a sala. A batalha usa a mesma área do jogo. **A/B** fecha o resultado e **Esc** permite sair da arena. A campanha volta à posição anterior, sem aplicar alterações de HP, itens, experiência ou outros dados do combate à aventura.
+
+Para habilitar o amistoso em Docker, coloque a build local do núcleo mGBA linkado (os arquivos `mgba-splitscreen-web.js` e `mgba-splitscreen-web.wasm` do laboratório) em `roms/link-spike-assets/`. Após validar os dois arquivos e a ROM Coop homologada, defina no `.env` local:
+
+    POKECOOP_CAMPAIGN_DUEL=1
+    POKECOOP_DUEL_ASSETS=/roms/link-spike-assets
+
+Não commite os artefatos. Sem essa configuração, o amistoso fica indisponível. A opção de troca da ROM ainda não executa a transferência na campanha e não abre um modal substituto no site. O convite de dupla contra NPC pode ser aceito no jogo, mas ainda não inicia um combate 2v2.
 
 A colisão usa os tiles e a elevação do mapa. Portas, warps e movimentos forçados seguem as regras originais para manter as passagens acessíveis. A posição remota chega pela rede e movimentos simultâneos podem se sobrepor brevemente com latência.
 

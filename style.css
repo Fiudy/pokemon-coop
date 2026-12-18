@@ -254,3 +254,11 @@ a { color: #b1f1ca; }
 @media (max-height: 420px) and (min-width: 761px) {
   .screen, .is-compact .screen { max-width: 100%; }
 }
+
+/* Map-side interaction feedback belongs to the game viewport, not the rail. */
+.game-interaction-notice {
+  position:absolute; z-index:9; inset:auto 4% 5%; margin:0; padding:.45rem .65rem;
+  pointer-events:none; background:#f7f1df; color:#1d302e; border:2px solid #325b54;
+  box-shadow:0 0 0 2px #fcf9ef,0 2px 8px #0008; border-radius:.25rem;
+  font-size:clamp(.72rem,2vw,.94rem); line-height:1.3;
+}

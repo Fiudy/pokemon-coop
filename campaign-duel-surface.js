@@ -24,21 +24,27 @@ const endMessages = {
   server_closed: 'A sala encerrou o duelo.',
 };
 const css = `
-.campaign-duel-surface {position:absolute;inset:0;z-index:20;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:.35rem;
-  min-width:0;min-height:0;padding:.44rem .6rem;background:#0c1513;color:#edf5ef;font:inherit;overscroll-behavior:contain}
-.campaign-duel-surface__bar {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.4rem}
+.campaign-duel-surface {position:absolute;inset:0;z-index:20;display:block;
+  min-width:0;min-height:0;background:#070d0c;color:#edf5ef;font:inherit;overscroll-behavior:contain}
+.campaign-duel-surface__bar {position:absolute;inset:auto 4% 5%;z-index:1;display:flex;align-items:center;
+  justify-content:space-between;gap:.4rem;padding:.38rem .6rem;color:#172f2a;background:#f7f1df;
+  border:2px solid #325b54;box-shadow:0 0 0 2px #fcf9ef,0 2px 8px #0008;border-radius:.25rem}
+.campaign-duel-surface[data-phase="running"] .campaign-duel-surface__bar {position:absolute;
+  width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0;white-space:nowrap}
 .campaign-duel-surface__bar p {margin:0;max-width:100%;font-size:clamp(.74rem,2vw,.9rem);line-height:1.3}
 .campaign-duel-surface__canvas {display:block;min-width:0;min-height:0;width:100%;height:100%;object-fit:contain;
   margin:auto;background:#070d0c;image-rendering:pixelated}
 .campaign-duel-surface__canvas:focus-visible,.campaign-duel-surface button:focus-visible {outline:2px solid #bbf9cb;outline-offset:-2px}
-.campaign-duel-surface__hint {color:#bbcec2;font-size:.74rem;margin:0;line-height:1.2}
+.campaign-duel-surface__hint {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .campaign-duel-surface__touch {display:none;grid-template-columns:repeat(10,minmax(0,1fr));gap:.18rem;touch-action:none}
 .campaign-duel-surface button {max-width:100%;min-width:0}
 .campaign-duel-surface__touch button {padding:.25rem .12rem;min-height:44px;touch-action:none;font-size:.72rem}
 .campaign-duel-surface__touch button[data-held] {color:#13291b;background:#a5efb7;border-color:#a5efb7}
 @media (pointer:coarse), (max-width:520px) {
   .campaign-duel-surface__hint {display:none}
-  .campaign-duel-surface__touch {display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .campaign-duel-surface[data-phase="running"] .campaign-duel-surface__touch {display:grid;position:absolute;
+  inset:auto 2% 3%;grid-template-columns:repeat(10,minmax(0,1fr));z-index:2}
+.campaign-duel-surface__touch button {min-height:34px;background:#101d18da;color:#f2faf4;padding:.18rem 0}
   .campaign-duel-surface__bar button {font-size:.75rem;min-height:38px}
 }
 `;
@@ -135,6 +141,8 @@ export function attachCampaignDuelSurface({
     if (!active(match)) return;
     match.running = false;
     match.ended = true;
+    match.surface.dataset.phase = "ended";
+    match.exit.hidden = false;
     release(match);
     closeTransport(match);
     status(match, Object.hasOwn(endMessages, reason) ? endMessages[reason] : 'O duelo foi encerrado. Volte à campanha para continuar.');
@@ -143,6 +151,7 @@ export function attachCampaignDuelSurface({
     if (destroyed || current || gate || admission === undefined || admission === null) return false;
     const surface = node(document, 'section', 'campaign-duel-surface');
     surface.setAttribute('aria-label', 'Arena do duelo');
+    surface.dataset.phase = "waiting";
     const style = node(document, 'style', '', css);
     const bar = node(document, 'div', 'campaign-duel-surface__bar');
     const feedback = node(document, 'p');
@@ -161,7 +170,7 @@ export function attachCampaignDuelSurface({
     surface.append(style, bar, canvas, touch, hint);
     const context = canvas.getContext('2d');
     if (!context || typeof window.ImageData !== 'function') return false;
-    const match = {surface, feedback, canvas, opener:document.activeElement,
+    const match = {surface, feedback, canvas, exit:button, opener:document.activeElement,
       pressed:new Set(), pointers:new Map(), sent:0, pad:0, neutralPad:true,
       running:false, focused:false, played:false, ended:false, inputFocused:document.hasFocus?.() ?? true,
     };
@@ -194,7 +203,15 @@ export function attachCampaignDuelSurface({
     }
 
     const keyboard = event => {
-      if (!active(match) || !match.inputFocused || !keys.has(event.code)) return;
+      if (current !== match || !match.inputFocused) return;
+      if (event.type === 'keydown' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
+          (event.code === 'Escape' || (match.ended && ['KeyZ','KeyX','Enter'].includes(event.code)))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close();
+        return;
+      }
+      if (!active(match) || !keys.has(event.code)) return;
       const edited = event.target?.closest?.('button,a,input,select,textarea,[contenteditable=true]');
       if (event.type === 'keydown' && (event.metaKey || event.ctrlKey || event.altKey ||
           (edited && (!touch.contains(edited) || event.code === 'Enter')))) return;
@@ -217,8 +234,12 @@ export function attachCampaignDuelSurface({
     document.addEventListener('visibilitychange', visibility);
     let raf;
     function poll() {
-      if (!active(match)) return;
-      if (match.running && match.inputFocused && !document.hidden) {
+      if (current !== match) return;
+      if (match.ended && match.inputFocused && !document.hidden) {
+        const sampled = gamepadMask(window);
+        if (!sampled) match.neutralPad = false;
+        if (!match.neutralPad && (sampled & 3)) { close(); return; }
+      } else if (match.running && match.inputFocused && !document.hidden) {
         const sampled = gamepadMask(window);
         if (!sampled) match.neutralPad = false;
         match.pad = match.neutralPad ? 0 : sampled;
@@ -240,6 +261,8 @@ export function attachCampaignDuelSurface({
     function onState(state) {
       if (!active(match) || !state) return;
       match.running = state.running === true;
+      match.surface.dataset.phase = match.running ? "running" : "waiting";
+      match.exit.hidden = match.running;
       if (!match.running) release(match);
       if (match.running) {
         match.played = true;
@@ -285,6 +308,8 @@ export function attachCampaignDuelSurface({
       if (gate === match) gate = undefined;
       if (!active(match)) return;
       match.ended = true;
+      match.surface.dataset.phase = "ended";
+      match.exit.hidden = false;
       status(match, 'Não foi possível preparar a campanha para o duelo.');
     }
     try { Promise.resolve(suspendCampaign()).then(connected, suspendFailed); }
