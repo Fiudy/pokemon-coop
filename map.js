@@ -48,6 +48,11 @@ export function readMapState(bytes, rom = speedchoice, includeParty = false) {
   const u8 = (offset) => data.getUint8(offset);
   const s16 = (offset) => data.getInt16(offset, true);
   const u32 = (offset) => data.getUint32(offset, true);
+  // Continue can temporarily load historical maps and flags for the Quest Log.
+  // Only the exact profiles whose ELF locates this byte can distinguish playback.
+  const questLog = profile.questLogState ? u8(ewram(profile.questLogState)) : 0;
+  if (questLog === 2 || questLog === 3)
+    return { active: false, inBattle: false, recap: true };
   const callback = u32(iwram(profile.main) + 4) & ~1;
   const inBattle = callback === profile.battle ||
     Boolean(profile.tasks && (u8(iwram(profile.main) + 0x439) & 2));
@@ -499,7 +504,15 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     try {
       const now = performance.now();
       for (const [id, peer] of peers) if (now - peer.seen > 3500) peers.delete(id);
-      const signal = native?.update(local, peers, mailboxStory(), incomingInvite, feedback);
+      const partyDue = Boolean(partyPanel && now - lastPartyAt >= 200);
+      const bytes = manager.getState();
+      const previousLocal = local;
+      local = readMapState(bytes, rom, partyDue);
+      // Clear remote sprites on entry without changing the campaign's story mailbox.
+      if (local.recap && !previousLocal?.recap) native?.update(lastMap ?? previousLocal, new Map());
+      const signal = local.recap ? undefined : native?.update(
+        previousLocal, peers, mailboxStory(), incomingInvite, feedback,
+      );
       const request = signal?.request;
       let nativeIntent;
       if (ready && signal?.interaction) {
@@ -519,21 +532,18 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
         incomingInvite = undefined;
       }
       if (ready && request && request !== lastRequest && storyState &&
-          local?.mapGroup === 4 && local?.mapNum === 3) {
+          previousLocal?.mapGroup === 4 && previousLocal?.mapNum === 3) {
         const starter = starterKeys[request - 1];
         if (starter) socket.send(JSON.stringify({ type: 'starter_claim', starter }));
         lastRequest = request;
       } else if (request === 0) lastRequest = 0;
-      const partyDue = Boolean(partyPanel && now - lastPartyAt >= 200);
-      const bytes = manager.getState();
-      local = readMapState(bytes, rom, partyDue);
       const inLab = Boolean(local.active && !local.fading && local.mapGroup === 4 && local.mapNum === 3);
       if (inLab !== canReserve) {
         canReserve = inLab;
         showStory();
       }
       // Keep the checkpoint metadata aligned with the native snapshot, not its smoothed presence.
-      if (checkpoint) checkpointSample = { bytes, state: { ...local } };
+      if (checkpoint) checkpointSample = local.recap ? null : { bytes, state: { ...local } };
       if (!ready) return;
       if (partyDue) {
         lastPartyAt = now;
@@ -560,10 +570,12 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
         }
         lastMap = local;
       }
-      if (local.atMenu && lastMap) {
+      if ((local.atMenu || local.recap) && lastMap) {
         lastMap = null;
         previous = '';
-        socket.send(JSON.stringify({ type: 'player_hidden', seq: ++seq }));
+        elevationCandidate = undefined;
+        if (socket.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify({ type: 'player_hidden', seq: ++seq }));
         lastSentMap = undefined;
       }
       const state = local.active
