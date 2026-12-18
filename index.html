@@ -8,92 +8,127 @@
   <script src="app.js" type="module"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>PokéCoop</h1>
-      <button id="change-rom" type="button" hidden>Trocar ROM</button>
+  <main class="play-shell">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>PokéCoop</h1>
+      </div>
+      <p>FireRed · Modo cooperativo</p>
     </header>
-    <section id="room-panel" aria-label="Sala online">
-      <form id="room-form">
-        <label>Nome <input name="name" maxlength="24" required></label>
-        <label>Código da sala <input name="code" maxlength="16" autocomplete="off"></label>
-        <button type="submit" value="join">Entrar</button>
-        <button type="submit" value="create">Criar sala</button>
-      </form>
-      <div id="room-session" data-checkpoint-ms="15000" hidden>
-        <strong id="room-code"></strong>
-        <button id="room-copy" type="button">Copiar convite</button>
-        <div class="room-progress" role="group" aria-labelledby="room-progress-title">
-          <strong id="room-progress-title">Progresso</strong>
-          <p id="room-save-help">No jogo, pressione Start → Salvar. Depois, sincronize o save e aguarde a confirmação da sala. Sair não garante o envio automático.</p>
-          <div class="room-progress-actions">
-            <button id="room-save" type="button" aria-describedby="room-save-help" disabled>Sincronizar save do jogo</button>
-            <a href="/" aria-describedby="room-save-help">Sair da sala</a>
+
+    <div class="game-layout">
+      <section class="game-stage" aria-labelledby="game-title">
+        <div class="game-tools">
+          <h2 id="game-title"><span></span>Jogar</h2>
+          <div class="game-actions" aria-label="Opções da área de jogo">
+            <button id="compact-mode" type="button" aria-pressed="false">Modo compacto</button>
+            <button id="room-start-rom" type="button" hidden>Jogar na sala</button>
+            <button id="compact-window" type="button" disabled>Janela compacta</button>
+            <button id="change-rom" type="button" hidden>Trocar ROM</button>
           </div>
-          <button id="checkpoint-reset" type="button" hidden>Descartar retomada automática e abrir o save do jogo</button>
-          <p id="checkpoint-status" role="status"></p>
         </div>
-        <p id="room-players"></p><p id="map-status" role="status"></p>
-      </div>
-      <p id="room-status" role="status"></p>
-    </section>
-    <section class="screen" aria-label="Área de jogo">
-      <div id="game" hidden></div>
-      <form id="rom-form">
-        <label for="rom">Selecione sua ROM de Game Boy Advance</label>
-        <input id="rom" type="file" accept=".gba" required>
-        <button type="submit">Carregar jogo</button>
-      </form>
-    </section>
-    <div class="emulator-pip-controls" id="emulator-pip-controls" hidden>
-      <button id="emulator-pip-toggle" type="button" aria-pressed="false" aria-describedby="emulator-pip-status" disabled>Janela flutuante</button>
-      <p id="emulator-pip-status" role="status"></p>
+        <p id="compact-status" role="status"></p>
+        <div class="screen" aria-label="Tela do jogo">
+          <div id="game" hidden></div>
+          <form id="rom-form" class="rom-setup">
+            <div>
+              <p class="eyebrow">Emulador local</p>
+              <label for="rom">Carregue sua ROM</label>
+              <p>Use um arquivo de Game Boy Advance (.gba).</p>
+            </div>
+            <input id="rom" type="file" accept=".gba" required>
+            <button type="submit">Carregar jogo</button>
+          </form>
+        </div>
+        <p id="status" role="status">Selecione um arquivo .gba para jogar neste navegador.</p>
+      </section>
+
+      <aside class="room-rail" aria-label="Ações de jogo cooperativo">
+        <details id="room-panel" class="rail-panel">
+          <summary>Sala e progresso</summary>
+          <form id="room-form">
+            <label>Nome <input name="name" maxlength="24" required></label>
+            <label>Código da sala <input name="code" maxlength="16" autocomplete="off"></label>
+            <div class="action-row">
+              <button type="submit" value="join">Entrar</button>
+              <button type="submit" value="create">Criar sala</button>
+            </div>
+          </form>
+          <div id="room-session" data-checkpoint-ms="15000" hidden>
+            <div class="room-identity">
+              <strong id="room-code"></strong>
+              <p id="room-players"></p>
+              <p id="map-status" role="status"></p>
+            </div>
+            <div class="room-progress" role="group" aria-labelledby="room-progress-title">
+              <strong id="room-progress-title">Progresso</strong>
+              <p id="room-save-help">No jogo, pressione Start → Salvar. Depois, sincronize o save e aguarde a confirmação da sala. Sair não garante o envio automático.</p>
+              <div class="room-progress-actions">
+                <button id="room-save" type="button" aria-describedby="room-save-help" disabled>Sincronizar save do jogo</button>
+                <button id="room-copy" type="button">Copiar convite</button>
+                <a href="/" aria-describedby="room-save-help">Sair da sala</a>
+              </div>
+              <button id="checkpoint-reset" type="button" hidden>Descartar retomada automática e abrir o save do jogo</button>
+              <p id="checkpoint-status" role="status"></p>
+            </div>
+          </div>
+          <p id="room-status" role="status"></p>
+        </details>
+
+        <section id="interaction-panel" class="rail-panel invitation-panel" hidden aria-labelledby="interaction-title">
+          <details>
+            <summary id="interaction-title">Convites de teste</summary>
+            <div class="invitation-fields">
+              <p>Ferramentas experimentais. Confira o status antes de abrir ou confirmar uma proposta.</p>
+              <label>Jogador <select name="interaction-player"></select></label>
+              <label>Atividade <select name="interaction-mode">
+                <option value="trade">Propor troca (teste)</option>
+                <option value="duel" selected>Duelo de treino</option>
+                <option value="npc-duo">NPC em dupla 2v2 (teste)</option>
+              </select></label>
+              <button type="button" data-invite disabled>Convidar</button>
+            </div>
+          </details>
+          <p role="status"></p>
+          <div class="action-row" data-actions hidden>
+            <button type="button" data-reply="accept">Aceitar</button>
+            <button type="button" data-reply="decline">Recusar</button>
+            <button type="button" data-reply="cancel">Cancelar convite</button>
+          </div>
+        </section>
+
+        <details id="party-panel" class="rail-panel" hidden>
+          <summary>Jornada juntos</summary>
+          <div id="party-members"></div>
+          <ol id="party-feed" aria-label="Eventos recentes"></ol>
+        </details>
+
+        <details id="story-panel" class="rail-panel" hidden>
+          <summary>História da sala</summary>
+          <p id="story-milestone"></p>
+          <p>Escolha uma Pokébola no laboratório para reservar seu inicial. Você também pode reservar pelo painel.</p>
+          <div class="action-row">
+            <button type="button" data-starter="bulbasaur" data-label="Bulbasaur">Bulbasaur</button>
+            <button type="button" data-starter="charmander" data-label="Charmander">Charmander</button>
+            <button type="button" data-starter="squirtle" data-label="Squirtle">Squirtle</button>
+          </div>
+          <p id="story-status" role="status"></p>
+        </details>
+      </aside>
     </div>
-    <section id="interaction-panel" hidden aria-labelledby="interaction-title">
-      <h2 id="interaction-title">Convites da sala</h2>
-      <label>Jogador <select name="interaction-player"></select></label>
-      <label>Atividade <select name="interaction-mode">
-        <option value="trade">Troca</option>
-        <option value="duel">Duelo amistoso 1v1</option>
-        <option value="npc-duo">NPC em dupla 2v2</option>
-      </select></label>
-      <button type="button" data-invite disabled>Convidar</button>
-      <p role="status"></p>
-      <div data-actions hidden>
-        <button type="button" data-reply="accept">Aceitar</button>
-        <button type="button" data-reply="decline">Recusar</button>
-        <button type="button" data-reply="cancel">Cancelar convite</button>
-      </div>
-    </section>
-    <dialog id="trade-dialog" aria-labelledby="trade-title">
+
+    <dialog id="trade-dialog" aria-labelledby="trade-title" aria-describedby="trade-help">
       <h2 id="trade-title">Proposta de troca</h2>
       <label>Seu Pokémon <select id="trade-team"></select></label>
       <button id="trade-offer" type="button">Oferecer</button>
       <p id="trade-summary" role="status"></p>
-      <p>Esta confirmação registra a proposta. A transferência ainda está em desenvolvimento.</p>
-      <button id="trade-confirm" type="button">Confirmar proposta</button>
-      <button id="trade-cancel" type="button">Cancelar</button>
+      <p id="trade-help">Confirmar registra sua autorização. Considere a troca concluída apenas quando a sala confirmar o resultado.</p>
+      <div class="action-row">
+        <button id="trade-confirm" type="button">Confirmar proposta</button>
+        <button id="trade-cancel" type="button">Cancelar</button>
+      </div>
     </dialog>
-    <details id="story-panel" open hidden>
-      <summary>História da sala</summary>
-      <p id="story-milestone"></p>
-      <p>Escolha uma Pokébola no laboratório para reservar seu inicial. Você também pode reservar pelo painel.</p>
-      <button type="button" data-starter="bulbasaur" data-label="Bulbasaur">Bulbasaur</button>
-      <button type="button" data-starter="charmander" data-label="Charmander">Charmander</button>
-      <button type="button" data-starter="squirtle" data-label="Squirtle">Squirtle</button>
-      <p id="story-status" role="status"></p>
-    </details>
-    <details id="party-panel" open hidden>
-      <summary>Jornada juntos</summary>
-      <div id="party-members"></div>
-      <ol id="party-feed" aria-label="Eventos recentes"></ol>
-    </details>
-    <p id="status" role="status">Selecione um arquivo .gba para jogar neste navegador.</p>
   </main>
 </body>
 </html>
-
-
-
-
-

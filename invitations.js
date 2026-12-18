@@ -1,6 +1,6 @@
 import { speciesName } from './party.js';
 
-const labels = { trade: 'Troca', duel: 'Duelo amistoso 1v1', 'npc-duo': 'NPC em dupla 2v2' };
+const labels = { trade: 'Troca', duel: 'Duelo de treino', 'npc-duo': 'NPC em dupla 2v2' };
 const describe = mon => mon ? speciesName(mon.species) + ' · Nv. ' + mon.level : 'Aguardando oferta';
 
 export function showInvitations(send) {
@@ -149,6 +149,7 @@ export function showInvitations(send) {
           dialog.close();
         }
         status.textContent = {
+          duel_unavailable: 'Não há duelo disponível nesta sala. Nenhuma partida foi iniciada.',
           trade_open: 'Troca aberta. Selecione sua oferta.',
           trade_agreed: 'Os dois confirmaram a proposta. Os Pokémon continuam nos times de origem.',
           duel_ready: 'Duelo de treino aceito. Abra o jogo em outra aba; os saves da campanha ficam intactos.',

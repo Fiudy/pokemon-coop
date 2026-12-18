@@ -412,13 +412,14 @@ export function startMap(manager, room, rom, checkpoint) {
       for (const [id, peer] of peers) if (now - peer.seen > 3500) peers.delete(id);
       const signal = native?.update(local, peers, mailboxStory(), incomingInvite);
       const request = signal?.request;
+      let nativeIntent;
       if (ready && signal?.interaction) {
         const { target, mode } = signal.interaction;
         const matches = [...peers.values()].filter(peer => parseInt(peer.playerId.slice(0, 8), 16) === target);
         if (matches.length === 1 && (mode === 4 || interactionModes[mode - 1])) {
-          socket.send(JSON.stringify({ type: 'interaction_start', target: matches[0].playerId,
+          nativeIntent = { type: 'interaction_start', source: 'native-field', target: matches[0].playerId,
             mode: mode === 4 ? 'npc-duo' : interactionModes[mode - 1],
-            ...(mode === 4 ? { trainer: 'route3-janice' } : {}) }));
+            ...(mode === 4 ? { trainer: 'route3-janice' } : {}) };
         }
       }
       if (ready && signal?.answer && incomingInvite) {
@@ -487,7 +488,7 @@ export function startMap(manager, room, rom, checkpoint) {
         const encoded = JSON.stringify(fields);
         const transition = map !== lastSentMap;
         if (socket.readyState === WebSocket.OPEN &&
-            (transition || now - lastSent >= 1000 || (encoded !== previous && now - lastSent >= 100))) {
+            (nativeIntent || transition || now - lastSent >= 1000 || (encoded !== previous && now - lastSent >= 100))) {
           socket.send(JSON.stringify({ type: "player_state", ...fields, seq: ++seq }));
           previous = encoded;
           lastSent = now;
@@ -497,6 +498,10 @@ export function startMap(manager, room, rom, checkpoint) {
       if (local.active) {
         const nearby = [...peers.values()].filter(peer => peer.mapGroup === local.mapGroup && peer.mapNum === local.mapNum).length;
         status.textContent = 'Coop ativo · ' + nearby + (nearby === 1 ? ' jogador remoto no mapa' : ' jogadores remotos no mapa');
+      }
+      // Send the most recent facing and tile before the mailbox request.
+      if(nativeIntent && local.active && socket.readyState === WebSocket.OPEN){
+        socket.send(JSON.stringify(nativeIntent));
       }
       render(layer, screen, local, peers, native);
     } catch (error) {

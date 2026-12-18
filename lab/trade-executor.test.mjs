@@ -54,7 +54,8 @@ async function isolated(run) {
     for(const db of dbs) db.close();
     assert.equal(dirname(dir),temp);
     assert.match(basename(dir),/^pokecoop-trade-executor-[A-Za-z0-9]+$/);
-    await rm(dir,{recursive:true,force:true});
+    // Windows can briefly hold a SQLite WAL directory entry after close.
+    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
   }
 }
 
