@@ -119,6 +119,10 @@ export function attachMapSocket(server, authenticate, story, {reserveDuel,openTr
           send(ws,{type:'trade_job_status',job});
           return;
         }
+        if (data?.type === 'interaction_start' && data.mode === 'trade' && !openTradeSession) {
+          send(ws,{type:'interaction_error',message:'A troca ainda está indisponível nesta sala.'});
+          return;
+        }
         if (invitations.handle(room, member, data)) return;
         if (isNativeRom(member.rom) && data?.type === 'starter_claim') {
           const { starter } = data;

@@ -85,6 +85,37 @@ test('authenticated room queues one private trade, then a fresh queue worker can
   }finally {
     await stop();
     jobs.close();
-    if(dirname(root)===temp && basename(root).startsWith('pokecoop-ws-trade-'))await rm(root,{recursive:true,force:true});
+    if(dirname(root)===temp && basename(root).startsWith('pokecoop-ws-trade-'))await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:100});
+  }
+});
+test('the normal map refuses trade requests when no real transfer service is enabled',{timeout:10000},async()=>{
+  const server=createServer(), clients=[];
+  try {
+    attachMapSocket(server,async(code,token)=>{
+      const player=code===room&&participants.find(entry=>entry[1]===token);
+      return player?{id:player[0],name:player[0]}:null;
+    },{read:async()=>({})});
+    server.listen(0,'127.0.0.1'); await once(server,'listening');
+    const address='127.0.0.1:'+server.address().port;
+    async function joinRoom([id,secret]){
+      const ws=new WebSocket('ws://'+address+'/api/map',{origin:'http://'+address});
+      clients.push(ws);
+      const events=[];
+      ws.on('message',raw=>events.push(JSON.parse(raw.toString())));
+      await once(ws,'open');
+      const send=data=>ws.send(JSON.stringify(data));
+      send({type:'join',code:room,secret,rom:nativeRom});
+      await until(()=>ack(event=>event.type==='snapshot'&&event.playerId===id,events));
+      return {send,events};
+    }
+    const [a,b]=await Promise.all(participants.slice(0,2).map(joinRoom));
+    a.send({type:'interaction_start',source:'native-field',mode:'trade',target:'qa-b'});
+    const result=await until(()=>ack(event=>event.type==='interaction_error'||event.type==='interaction_invite',a.events));
+    assert.equal(result.type,'interaction_error');
+    assert.match(result.message,/troca.+indisponível/i);
+    assert.equal(b.events.some(event=>event.type==='interaction_invite'),false);
+  } finally {
+    clients.forEach(ws=>ws.terminate());
+    if(server.listening) await new Promise(resolve=>server.close(resolve));
   }
 });
