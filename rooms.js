@@ -54,6 +54,7 @@ form.addEventListener('submit', async event => {
     const next = new URLSearchParams({sala:room});
     if (entry.get('janela') === 'compacta') next.set('janela','compacta');
     if (entry.get('rom') === 'manual') next.set('rom','manual');
+    if (entry.get('inicio') === 'manual') next.set('inicio','manual');
     location.search = '?' + next.toString();
   } catch (error) {
     message.textContent = error.message;
