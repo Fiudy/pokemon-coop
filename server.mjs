@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { isRoomCode, roomCodeSegment } from "./room-code.js";
 import { createStoryStore } from "./story-server.mjs";
 import { attachMapSocket } from "./map-server.mjs";
 import { checkpointRoute } from "./checkpoint-server.mjs";
@@ -6,15 +7,16 @@ import { nativeRom, isNativeRom } from "./native-profile.js";
 import { attachDuelPilot } from "./lab/duel-gateway.mjs";
 import { createRoomSaveSnapshotRepository } from "./lab/campaign-duel-repository.mjs";
 import { campaignDuelSaveKey, prepareCampaignDuelSnapshot } from "./lab/campaign-duel-snapshot.mjs";
+import { readCampaignPartySnapshot } from "./lab/duel-campaign-party.mjs";
 import { randomBytes, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const root = process.env.ROOM_DATA || "/data";
 await mkdir(root, { recursive: true });
-const validRoomCode = code => typeof code === "string" && code.length === 16 && /^[a-f0-9]{16}$/.test(code);
 const configuredRoom = process.env.POKECOOP_DEFAULT_ROOM;
-const defaultRoom = validRoomCode(configuredRoom) ? configuredRoom : null;
+const defaultRoom = isRoomCode(configuredRoom) ? configuredRoom : null;
+const roomRoute = new RegExp(`^/api/rooms/(${roomCodeSegment})/(join|presence|save|checkpoint)(?:/([a-f0-9]{64}))?$`);
 if (defaultRoom) await mkdir(join(root, defaultRoom), { recursive: true });
 else if (configuredRoom) console.warn("POKECOOP_DEFAULT_ROOM inválida; usando a tela de salas.");
 const assets = new Map(
@@ -23,6 +25,7 @@ const assets = new Map(
       ["/", "index.html", "text/html"],
       ["/style.css", "style.css", "text/css"],
       ["/app.js", "app.js", "text/javascript"],
+      ["/room-code.js", "room-code.js", "text/javascript"],
       ["/compact-game.js", "compact-game.js", "text/javascript"],
       ["/campaign-duel-client.js", "campaign-duel-client.js", "text/javascript"],
       ["/duel-pixels.js", "duel-pixels.js", "text/javascript"],
@@ -103,7 +106,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     if (defaultRoom && req.method === "GET" && url.pathname === "/" &&
-        url.searchParams.get("lobby") !== "1" && !validRoomCode(url.searchParams.get("sala"))) {
+        url.searchParams.get("lobby") !== "1" && !isRoomCode(url.searchParams.get("sala")?.toLowerCase())) {
       const params = new URLSearchParams({ sala: defaultRoom });
       if (url.searchParams.get("rom") === "manual") params.set("rom", "manual");
       if (url.searchParams.get("inicio") === "manual") params.set("inicio", "manual");
@@ -117,12 +120,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/api/rom/default" && req.method === "GET") {
-      const code = url.searchParams.get("room") || "";
+      const code = url.searchParams.get("room")?.toLowerCase();
       const secret = /^Bearer ([a-f0-9]{48})$/.exec(
         req.headers.authorization || "",
       )?.[1];
       if (
-        !/^[a-f0-9]{16}$/.test(code) ||
+        !isRoomCode(code) ||
         !secret ||
         !(await readOptional(join(root, code, hash(secret) + ".json")))
       ) {
@@ -152,7 +155,7 @@ const server = createServer(async (req, res) => {
     const asset = assets.get(url.pathname);
     if (req.method === "GET" && asset) {
       if (url.pathname === "/") {
-        const auto = defaultRoom && url.searchParams.get("sala") === defaultRoom &&
+        const auto = defaultRoom && url.searchParams.get("sala")?.toLowerCase() === defaultRoom &&
           url.searchParams.get("lobby") !== "1" && url.searchParams.get("inicio") !== "manual" &&
           url.searchParams.get("rom") !== "manual";
         res.writeHead(200, {"Content-Type":asset.type+"; charset=utf-8","Cache-Control":"no-store"});
@@ -162,14 +165,18 @@ const server = createServer(async (req, res) => {
       return res.end(asset.data);
     }
 
-    const route =
-      /^\/api\/rooms\/([a-f0-9]{16})\/(join|presence|save|checkpoint)(?:\/([a-f0-9]{64}))?$/.exec(
-        url.pathname,
-      );
+    const route = roomRoute.exec(url.pathname);
     if (url.pathname === "/api/rooms" && req.method === "POST") {
-      const code = randomBytes(8).toString("hex");
-      await mkdir(join(root, code));
-      return reply(res, 201, { code });
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const code = randomBytes(4).toString("hex");
+        try { await mkdir(join(root, code)); }
+        catch (error) {
+          if (error.code === "EEXIST") continue;
+          throw error;
+        }
+        return reply(res, 201, { code });
+      }
+      return reply(res, 503, { error: "Não foi possível criar a sala. Tente novamente." });
     }
     if (!route) return reply(res, 404, { error: "Página indisponível." });
     const [, code, action, rom] = route;
@@ -263,7 +270,7 @@ const server = createServer(async (req, res) => {
   }
 });
 async function authenticateRoom(code, secret) {
-  if (!/^[a-f0-9]{16}$/.test(code) || !/^[a-f0-9]{48}$/.test(secret)) return null;
+  if (!isRoomCode(code) || !/^[a-f0-9]{48}$/.test(secret)) return null;
   const id = hash(secret);
   const profile = await readOptional(join(root, code, id + ".json"));
   return profile && { id, name: JSON.parse(profile).name };
@@ -274,6 +281,19 @@ const duelPilot = duelPage ? attachDuelPilot(server, {
   assets:duelAssets,rom:duelRomFile,authenticateCampaign:campaignEnabled ? authenticateRoom : undefined,
 }) : null;
 const repository = createRoomSaveSnapshotRepository({root,writes,readOptional});
+async function verifyCampaignPair(room, players) {
+  const keys = players.map(player => campaignDuelSaveKey(room, player.id));
+  const store = await repository.capture(keys);
+  return store.read(keys).map((row, seat) => {
+    if (!row || row.revision !== players[seat].revision) return 'save_changed';
+    try {
+      readCampaignPartySnapshot(row.bytes);
+      return 'verified';
+    } catch {
+      return 'invalid_team';
+    }
+  });
+}
 async function prepareCampaignDuel({room,players,isCurrent}) {
   const store = await repository.capture(players.map(member => campaignDuelSaveKey(room,member.playerId)));
   if (!isCurrent()) return null;
@@ -283,6 +303,7 @@ async function prepareCampaignDuel({room,players,isCurrent}) {
 attachMapSocket(server, authenticateRoom, createStoryStore(root), {
   reserveDuel:duelPilot?.reserve,
   prepareCampaignDuel:campaignEnabled && duelPilot ? prepareCampaignDuel : undefined,
+  verifyCampaignPair,
 });
 server.listen(Number(process.env.PORT || 80), process.env.HOST || "0.0.0.0", () => {
   console.info("PokéCoop HTTP port:",server.address().port);

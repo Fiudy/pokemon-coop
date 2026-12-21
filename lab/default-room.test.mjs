@@ -72,7 +72,18 @@ test('explicit invite, lobby escape and other paths are unaffected',async()=>{
     assert.equal((await request('/style.css')).status,200);
     const created = await request('/api/rooms',{method:'POST'});
     assert.equal(created.status,201);
-    assert.notEqual((await created.json()).code,fixed);
+    const {code} = await created.json();
+    assert.match(code,/^[a-f0-9]{8}$/);
+    assert.equal((await request('/?sala='+code.toUpperCase())).status,200);
+    const joined = await request('/api/rooms/'+code+'/join',{
+      method:'POST',body:JSON.stringify({name:'Guest'}),
+    });
+    assert.equal(joined.status,201);
+    const {secret} = await joined.json();
+    const presence = await request('/api/rooms/'+code+'/presence',{
+      method:'POST',headers:{Authorization:'Bearer '+secret},
+    });
+    assert.equal(presence.status,200);
   });
 });
 

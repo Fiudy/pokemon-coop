@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { nativeRom } from '../native-profile.js';
 import { loadDuelEngine } from './emulator.mjs';
 import { playSteps } from './duel-replay.mjs';
-import { buildTradeSave, tradeCenterBoot } from './trade-replay.mjs';
+import { buildTradeSave, openNativeTradeMenu } from './trade-replay.mjs';
 import { readNativeTradeMenu, createNativeTradeObserver } from './trade-native-observer.mjs';
 
 const own = 0x54300;
@@ -72,21 +72,13 @@ test('native NO or rejection after one YES never looks like dual approval',()=>{
 });
 
 const assets=process.env.POKECOOP_LINK_ASSETS, romFile=process.env.POKECOOP_FIRERED_ROM;
-const prepare = engine => {
-  playSteps(engine,tradeCenterBoot);
-  playSteps(engine,[
-    '*U12,*A15,W100,*A,W80,*A,W105,*A,W120,*A,W160',
-    'W140,*A,W180,0A,W210,1A,W380,0A12,W370,*A,W120,0A,W380,*A,W240,W900,*A25,W600',
-    '*U36,0L,1R,W100,*U,W150,*A,W180,W420',
-  ].join(','));
-};
 for(const secondDecision of ['approve','decline']){
   test('real native asymmetric slots and independent YES followed by '+secondDecision,{
     skip:!assets||!romFile,timeout:180000,
   },async()=>{
     const engine=await loadDuelEngine(assets,romFile,{scratchSaves:[0,1].map(buildTradeSave)});
     try{
-      prepare(engine);
+      openNativeTradeMenu(engine);
       const observer=createNativeTradeObserver({engine,rom:nativeRom});
       const observed=[];
       function push(){

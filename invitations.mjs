@@ -1,28 +1,34 @@
 import { randomUUID } from 'node:crypto';
-import { nativeRom } from './native-profile.js';
+import { isNativeRom, nativeRom } from './native-profile.js';
+import { canStartNativeInteraction } from './native-interaction.mjs';
 import {
   authorizeNativeDuelStart, authorizeNativeDuelReply, isCurrentNativeDuelMember, isCurrentNativeDuelPair,
   isAcknowledgedDuelRevision, campaignDuelTickets,
 } from './lab/native-invitation-gate.mjs';
 
-const modes = new Set(['trade', 'duel', 'npc-duo']);
+const modes = new Set(['trade', 'duel', 'npc-duo', 'room-pair']);
 const ttl = 30000;
 const campaignPrepareTtl = 25000;
 const trainerName = 'Janice · Rota 3';
 
-function isNearJanice(member, target) {
+const isOnRoute3 = state => state?.mapGroup === 3 && state.mapNum === 21;
+
+function isNearJanice(member, target, now, accepting = false) {
   const a = member.state;
   const b = target?.state;
-  return a?.mapGroup === 3 && a.mapNum === 21 && b?.mapGroup === 3 && b.mapNum === 21 &&
+  return isOnRoute3(a) && isOnRoute3(b) &&
+    [member.last, target.last].every(last => last > 0 && last <= now && now - last <= 3500) &&
     Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4 &&
-    !a.inBattle && !b.inBattle && !b.busy;
+    (a.elevation === b.elevation || a.elevation === 0 || b.elevation === 0) &&
+    !a.inBattle && !b.inBattle && (accepting || !b.busy);
 }
 
 export function createInvitations(send, {
-  reserveDuel, openTradeSession, validateNativeInteraction, prepareCampaignDuel, now=Date.now,
+  reserveDuel, openTradeSession, validateNativeInteraction, prepareCampaignDuel, verifyCampaignPair, now=Date.now,
 } = {}) {
   const campaignEnabled = typeof prepareCampaignDuel==='function';
   const byPlayer = new Map();
+  const pairs = new Map();
   const handoffs = new Map();
   const key = member => member.code + ':' + member.id;
   const roster = member => JSON.stringify(member.party?.party || []);
@@ -56,11 +62,13 @@ export function createInvitations(send, {
   }
 
   const participants = invite => [invite.from,invite.to];
-  const tracked = invite => participants(invite).every(member=>byPlayer.get(key(member))===invite);
+  const registry = invite => invite.status === 'paired' ? pairs : byPlayer;
+  const tracked = invite => participants(invite).every(member=>registry(invite).get(key(member))===invite);
   function release(invite) {
     clearTimeout(invite.timer);
+    const active = registry(invite);
     for (const member of participants(invite)) {
-      if (byPlayer.get(key(member))===invite) byPlayer.delete(key(member));
+      if (active.get(key(member))===invite) active.delete(key(member));
     }
   }
 
@@ -139,15 +147,51 @@ export function createInvitations(send, {
 
   function finish(invite, status, seats) {
     if (invite.nativeCampaign) return cancelCampaign(invite,status);
-    clearTimeout(invite.timer);
+    release(invite);
+    if (invite.status === 'paired') {
+      for (const member of participants(invite)) {
+        send(member.ws, { type: 'campaign_pair', id: invite.id, status,
+          ...(invite.nativePair || status === 'left_in_game' ? { nativePair: true } : {}) });
+      }
+      return;
+    }
     for (const member of [invite.from, invite.to]) {
-      byPlayer.delete(key(member));
       send(member.ws, { type: 'interaction_invite', id: invite.id, mode: invite.mode, trainer: invite.trainer, status,
+        ...(invite.nativePair ? { nativePair: true } : {}),
         ...(seats ? {duelUrl:seats[member===invite.from ? 0 : 1]} : {}) });
     }
   }
 
+  async function verifyPair(invite) {
+    const players = participants(invite);
+    const submissions = players.map(player => invite.revisions.get(player));
+    const revisions = players.map((player, seat) => ({ id: player.id, revision: submissions[seat].revision }));
+    invite.checking = true;
+    invite.revisions.clear();
+    players.forEach((player, seat) => {
+      if (!submissions[seat].native) send(player.ws, { type: 'campaign_pair_check', id: invite.id, status: 'checking' });
+    });
+    let results;
+    try {
+      results = await verifyCampaignPair(invite.from.code, revisions);
+    } catch {
+      results = ['unavailable', 'unavailable'];
+    }
+    invite.checking = false;
+    if (!tracked(invite)) return;
+    players.forEach((player, seat) => {
+      const status = results[seat] === 'verified' && results[seat ^ 1] !== 'verified'
+        ? 'partner_unavailable' : results[seat];
+      send(player.ws, { type: 'campaign_pair_check', id: invite.id, status,
+        ...(submissions[seat].native ? { native: true } : {}) });
+    });
+  }
+
   return {
+    mapChanged(member) {
+      const invite = pairs.get(key(member));
+      if (invite?.status === 'paired' && invite.trainer && !isOnRoute3(member.state)) finish(invite, 'left_route');
+    },
     partyChanged(member) {
       const invite = byPlayer.get(key(member));
       if (!invite?.offers || invite.rosters.get(member.id) === roster(member)) return;
@@ -165,6 +209,38 @@ export function createInvitations(send, {
       publishTrade(invite);
     },
     handle(room, member, data) {
+      if (data?.type === 'campaign_pair_check') {
+        const invite = pairs.get(key(member));
+        const native = data.source === 'native-field';
+        if (!verifyCampaignPair || invite?.status !== 'paired' || invite.id !== data.id ||
+            invite.checking || room.get(member.id) !== member ||
+            typeof data.revision !== 'string' || !isAcknowledgedDuelRevision(data.revision)) {
+          if (native) send(member.ws, { type: 'interaction_error', nativePair: true });
+          return true;
+        }
+        const partner = invite.from === member ? invite.to : invite.from;
+        if (native && partner.id !== data.target) {
+          send(member.ws, { type: 'interaction_error', nativePair: true });
+          return true;
+        }
+        invite.revisions.set(member, { revision: data.revision, native });
+        if (invite.revisions.size === 2) void verifyPair(invite);
+        else send(member.ws, { type: 'campaign_pair_check', id: invite.id, status: 'waiting', ...(native ? { native: true } : {}) });
+        return true;
+      }
+      if (data?.type === 'campaign_pair_leave') {
+        const invite = pairs.get(key(member));
+        const native = data.source === 'native-field';
+        if (invite?.status === 'paired' && invite.id === data.id && room.get(member.id) === member) {
+          const partner = invite.from === member ? invite.to : invite.from;
+          if (!native || partner.id === data.target) {
+            finish(invite, native ? 'left_in_game' : 'cancelled');
+            return true;
+          }
+        }
+        if (native) send(member.ws, { type: 'interaction_error', nativePair: true });
+        return true;
+      }
       if (['campaign_duel_ready','campaign_duel_cancel'].includes(data?.type)) {
         const handoff=handoffs.get(data.id);
         if (data.type==='campaign_duel_cancel' && handoff &&
@@ -276,17 +352,25 @@ export function createInvitations(send, {
           }
         }
         const trainer = data.trainer === 'route3-janice' ? trainerName : undefined;
-        if (data.trainer !== undefined && (!trainer || data.mode !== 'npc-duo' || !isNearJanice(member, target))) {
+        const formsPair = data.mode === 'room-pair' || Boolean(trainer);
+        const nativePair = data.mode === 'room-pair' && data.source === 'native-field';
+        if (data.trainer !== undefined && (!trainer || data.mode !== 'npc-duo' ||
+            data.source !== 'native-field' || !isNativeRom(member.rom) || !isNearJanice(member, target, now()))) {
           send(member.ws, { type: 'interaction_error', message: 'O parceiro precisa estar livre e próximo na Rota 3.' });
           return true;
         }
-        if (!modes.has(data.mode) || !target || target === member || target.rom !== member.rom ||
-            target.ws.readyState !== 1 || byPlayer.has(key(member)) || byPlayer.has(key(target))) {
-          send(member.ws, { type: 'interaction_error', message: 'Jogador indispon?vel para este convite.' });
+        if (!modes.has(data.mode) || (data.mode === 'room-pair' && !isNativeRom(member.rom)) ||
+            !target || target === member || target.rom !== member.rom ||
+            target.ws.readyState !== 1 || byPlayer.has(key(member)) || byPlayer.has(key(target)) ||
+            (nativePair && !canStartNativeInteraction(member, target, now())) ||
+            (formsPair && (pairs.has(key(member)) || pairs.has(key(target))))) {
+          send(member.ws, data.mode === 'room-pair' && !nativePair
+            ? { type: 'room_pair_error', message: 'Jogador indisponível para formar dupla.' }
+            : { type: 'interaction_error', ...(nativePair ? { nativePair: true } : {}), message: 'Jogador indisponível para este convite.' });
           return true;
         }
         const invite = { id: randomUUID(), from: member, to: target, mode: data.mode, trainer,
-          nativeCampaign,source:data.source,status:'pending',expiresAt:now()+ttl };
+          nativeCampaign,nativePair,source:data.source,status:'pending',expiresAt:now()+ttl };
         invite.timer = setTimeout(() => finish(invite, 'expired'), ttl);
         invite.timer.unref();
         for (const participant of [member, target]) {
@@ -296,6 +380,7 @@ export function createInvitations(send, {
             type: 'interaction_invite', id: invite.id, mode: invite.mode,
             status: 'pending', incoming, nickname: incoming ? member.name : target.name, trainer,
             ...(nativeCampaign ? {nativeCampaign:true} : {}),
+            ...(nativePair ? { nativePair: true } : {}),
           });
         }
         return true;
@@ -303,7 +388,8 @@ export function createInvitations(send, {
 
       if (data?.type !== 'interaction_reply') return false;
       const invite = byPlayer.get(key(member));
-      if (!invite || invite.id !== data.id || invite.offers) return true;
+      if (!invite || invite.id !== data.id || invite.offers || invite.status === 'paired') return true;
+      if (invite.nativePair && data.source !== 'native-field') return true;
       if (invite.nativeCampaign) {
         const permission=authorizeNativeDuelReply({room,invite,member,message:data,now:now(),campaignEnabled});
         if (permission.ok) {
@@ -321,7 +407,26 @@ export function createInvitations(send, {
           const seats=reserveDuel();
           finish(invite,seats ? 'duel_ready' : 'duel_busy',seats);
         } else if (invite.mode === 'duel') finish(invite, 'duel_unavailable');
-        else if (invite.mode !== 'trade') finish(invite, 'accepted');
+        else if (invite.mode === 'room-pair' || (invite.mode === 'npc-duo' && invite.trainer)) {
+          if (invite.trainer && data.source !== 'native-field') return true;
+          if (invite.expiresAt <= now()) finish(invite, 'expired');
+          else if (!participants(invite).every(player => room.get(player.id) === player && player.ws.readyState === 1) ||
+              (invite.trainer && !isNearJanice(invite.from, invite.to, now(), true)) ||
+              (invite.nativePair && (!invite.to.state || !canStartNativeInteraction(invite.from,
+                { ...invite.to, state: { ...invite.to.state, busy: false } }, now())))) finish(invite, 'unavailable');
+          else {
+            release(invite);
+            invite.status = 'paired';
+            invite.revisions = new Map();
+            for (const participant of participants(invite)) {
+              pairs.set(key(participant), invite);
+              const partner = participant === invite.from ? invite.to : invite.from;
+              send(participant.ws, { type: 'interaction_invite', id: invite.id, mode: invite.mode, status: 'accepted',
+                ...(invite.nativePair ? { nativePair: true } : {}) });
+              send(participant.ws, { type: 'campaign_pair', id: invite.id, status: 'paired', nickname: partner.name });
+            }
+          }
+        } else if (invite.mode !== 'trade') finish(invite, 'accepted');
         else {
           clearTimeout(invite.timer);
           if(openTradeSession && invite.from.rom===nativeRom){
@@ -354,6 +459,8 @@ export function createInvitations(send, {
       }
       const invite = byPlayer.get(key(member));
       if (invite && [invite.from, invite.to].includes(member)) finish(invite, 'disconnected');
+      const pair = pairs.get(key(member));
+      if (pair && participants(pair).includes(member)) finish(pair, 'disconnected');
     },
   };
 }

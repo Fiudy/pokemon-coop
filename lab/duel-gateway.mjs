@@ -1,10 +1,10 @@
+import { isRoomCode } from '../room-code.js';
 import { Worker } from 'node:worker_threads';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createDuelPilot } from './duel-pilot.mjs';
 import { encodeDuelFrame, pixelProtocol } from '../duel-pixels.js';
 
 const ticketPattern = /^[a-f0-9]{48}$/;
-const roomPattern = /^[a-f0-9]{16}$/;
 const profilePattern = /^[a-f0-9]{64}$/;
 const hex = (pattern,value) => typeof value==='string' && pattern.test(value);
 const isSave = bytes => bytes instanceof Uint8Array && bytes.byteLength===0x20000;
@@ -86,7 +86,7 @@ export function attachDuelPilot(server, { assets, rom, spawn, authenticateCampai
       let body;
       try{body=JSON.parse(value);}catch{return ws.close(1008);}
       if(!body || Array.isArray(body) || Object.keys(body).length!==3 ||
-        !hex(ticketPattern,body.ticket) || !hex(roomPattern,body.room) || !hex(ticketPattern,body.secret)){
+        !hex(ticketPattern,body.ticket) || !isRoomCode(body.room) || !hex(ticketPattern,body.secret)){
         return ws.close(1008);
       }
       const bound=campaign.get(body.ticket);
@@ -108,7 +108,7 @@ export function attachDuelPilot(server, { assets, rom, spawn, authenticateCampai
       return paths;
     },
     reserveCampaign({room,players,scratchSaves}={}){
-      if(!campaignAvailable || !hex(roomPattern,room) || !Array.isArray(players) || players.length!==2 ||
+      if(!campaignAvailable || !isRoomCode(room) || !Array.isArray(players) || players.length!==2 ||
         !Array.from(players).every(player=>hex(profilePattern,player)) || players[0]===players[1] ||
         !Array.isArray(scratchSaves) || scratchSaves.length!==2 || !Array.from(scratchSaves).every(isSave))return null;
       const paths=pilot.reserve({scratchSaves});

@@ -59,7 +59,7 @@ export function writeNativeUx(view,names,incoming,feedback) {
   for(let i=0;i<8;i++)writeName(view,168+13*i,names[i]);
   writeName(view,272,incoming?.nickname);
   const valid=Number.isInteger(feedback?.sequence)&&feedback.sequence>=1&&feedback.sequence<=255&&
-    Number.isInteger(feedback?.code)&&feedback.code>=1&&feedback.code<=6;
+    Number.isInteger(feedback?.code)&&feedback.code>=1&&feedback.code<=14;
   view.setUint8(285,valid?feedback.sequence:0);
   view.setUint8(286,valid?feedback.code:0);
   return true;
@@ -68,6 +68,7 @@ export function writeNativeUx(view,names,incoming,feedback) {
 export function inviteFeedbackCode(event) {
   if(event.type==='interaction_error')return 4;
   if(event.type!=='interaction_invite')return 0;
+  if(event.nativePair && event.status==='accepted')return 7;
   if(event.status==='pending'){
     // The campaign duel can pause at any time after the other player accepts.
     // A ROM MSGBOX_DEFAULT would freeze the sent acknowledgment and block

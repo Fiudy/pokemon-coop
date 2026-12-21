@@ -1,5 +1,5 @@
+import { isRoomCode as roomCode } from '../room-code.js';
 const opaqueId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-const roomCode = value => typeof value === 'string' && /^[0-9a-f]{16}$/.test(value);
 const projection = new Map([
   ['queued','pending'],['claimed','running'],['completed','completed'],['failed','failed'],
 ]);

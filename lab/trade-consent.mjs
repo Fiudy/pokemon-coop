@@ -1,3 +1,4 @@
+import { isRoomCode } from '../room-code.js';
 import { createHash } from 'node:crypto';
 
 const opaqueId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -13,7 +14,7 @@ const sameSelection = (a,b) => b && a.saveKey === b.saveKey && a.saveRevision ==
 // SHA-256 fingerprint of the first 80 bytes of the selected native party record.
 // Still requires independent proof of a native exchange and CAS in the atomic store.
 export function createTradeConsent({ id, room, rom, players, resolveSelection, expiresAt = Infinity, now = Date.now }) {
-  if (!opaqueId(id) || typeof room !== 'string' || !/^[0-9a-f]{16}$/.test(room) ||
+  if (!opaqueId(id) || !isRoomCode(room) ||
       !digest(rom) || !Array.isArray(players) || players.length !== 2 ||
       !opaqueId(players[0]) || !opaqueId(players[1]) || players[0] === players[1] ||
       typeof resolveSelection !== 'function' || typeof now !== 'function' ||

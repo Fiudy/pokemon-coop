@@ -1,4 +1,4 @@
-const validRoomCode = /^[0-9a-f]{16}$/;
+import { isRoomCode } from './room-code.js';
 const popupFeatures = 'popup=yes,resizable=yes,scrollbars=yes,width=580,height=560';
 const modes = {
   compact: 'Modo compacto nesta aba. O jogo continua na mesma sessão.',
@@ -12,8 +12,8 @@ const modes = {
 function compactUrl(location) {
   const current = new URL(location.href);
   const url = new URL('/', current);
-  const code = current.searchParams.get('sala');
-  if (code && validRoomCode.test(code)) url.searchParams.set('sala', code);
+  const code = current.searchParams.get('sala')?.toLowerCase();
+  if (isRoomCode(code)) url.searchParams.set('sala', code);
   if (current.searchParams.get('rom') === 'manual') url.searchParams.set('rom', 'manual');
   url.searchParams.set('janela', 'compacta');
   return url;

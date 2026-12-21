@@ -1,3 +1,4 @@
+import { isRoomCode } from '../room-code.js';
 import { nativeRom } from '../native-profile.js';
 
 const opaqueId=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -9,7 +10,7 @@ const ref=value=>value!==null && typeof value==='object';
 // This surface exposes no save, snapshot, network or lifecycle capabilities.
 export function bindTradeControllerSeats({invitation,seats,engine}={}){
   const {id,room,rom}=invitation??{};
-  if(!opaqueId(id)||typeof room!=='string'||!/^[0-9a-f]{16}$/.test(room)||rom!==nativeRom)
+  if(!opaqueId(id)||!isRoomCode(room)||rom!==nativeRom)
     throw TypeError('Expected an exact pinned trade invitation');
   if(!Array.isArray(seats)||seats.length!==2||
       Array.from(seats).some(seat=>!opaqueId(seat?.playerId)||!ref(seat?.connection))||

@@ -318,6 +318,68 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   }
   const peers = new Map();
   let socket;
+  const pairPanel = document.querySelector('#room-pair');
+  const pairStatus = document.querySelector('#room-pair-status');
+  const pairLeave = document.querySelector('#room-pair-leave');
+  const pairCheck = document.querySelector('#room-pair-check');
+  const pairCheckStatus = document.querySelector('#room-pair-check-status');
+  const pairChoose = document.querySelector('#room-pair-choose');
+  const pairPeer = document.querySelector('#room-pair-peer');
+  const pairInviteButton = document.querySelector('#room-pair-invite');
+  const pairReply = document.querySelector('#room-pair-reply');
+  const pairAccept = document.querySelector('#room-pair-accept');
+  const pairDecline = document.querySelector('#room-pair-decline');
+  const pairActions = document.querySelector('#room-pair-actions');
+  const roomPeers = new Map();
+  let roomInvite;
+  let pairConnected = false;
+  let pairId;
+  function renderPairControls() {
+    if (pairPanel) pairPanel.hidden = !pairConnected && !pairId;
+    if (pairChoose) pairChoose.hidden = Boolean(pairId || roomInvite || !roomPeers.size);
+    if (pairReply) pairReply.hidden = !roomInvite || Boolean(pairId);
+    if (pairActions) pairActions.hidden = !pairId;
+    if (pairPeer?.options) {
+      const selected = pairPeer.value;
+      pairPeer.replaceChildren(...Array.from(roomPeers, ([id, nickname]) => new Option(nickname, id)));
+      if (roomPeers.has(selected)) pairPeer.value = selected;
+    }
+  }
+  function sendPair(message) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
+  if (pairInviteButton) pairInviteButton.onclick = () => {
+    if (roomPeers.has(pairPeer?.value)) sendPair({ type: 'interaction_start', mode: 'room-pair', target: pairPeer.value });
+  };
+  if (pairAccept) pairAccept.onclick = () => {
+    if (roomInvite?.incoming) sendPair({ type: 'interaction_reply', id: roomInvite.id, action: 'accept' });
+  };
+  if (pairDecline) pairDecline.onclick = () => {
+    if (roomInvite) sendPair({ type: 'interaction_reply', id: roomInvite.id, action: roomInvite.incoming ? 'decline' : 'cancel' });
+  };
+  function showPairCheck(message, disabled = false) {
+    if (pairCheckStatus) pairCheckStatus.textContent = message;
+    if (pairCheck) pairCheck.disabled = disabled;
+  }
+  function clearPair() {
+    pairId = undefined;
+    showPairCheck('');
+    renderPairControls();
+  }
+  if (pairCheck) pairCheck.onclick = () => {
+    if (!pairId || socket?.readyState !== WebSocket.OPEN) return;
+    const revision = roomSave?.confirmedRevision?.();
+    if (!revision) {
+      showPairCheck('Salve pelo menu do jogo e aguarde a sincronização na sala.');
+      return;
+    }
+    socket.send(JSON.stringify({ type: 'campaign_pair_check', id: pairId, revision }));
+  };
+  if (pairLeave) pairLeave.onclick = () => {
+    if (pairId && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'campaign_pair_leave', id: pairId }));
+    }
+  };
   let campaignDuel;
   if (native && roomSave) {
     const campaignRoot = screen.querySelector('#game');
@@ -374,7 +436,7 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       },
     });
   }
-  const interactionModes = ['trade', 'duel', 'npc-duo'];
+  const interactionModes = ['trade', 'duel', 'npc-duo', 'npc-duo', 'room-pair'];
   let incomingInvite;
   let feedback;
   let feedbackSequence = 0;
@@ -396,18 +458,21 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
   const partyPanel = profile ? showParty() : null;
   const storyPanel = document.querySelector('#story-panel');
   const storyStatus = document.querySelector('#story-status');
-  const starterButtons = [...storyPanel.querySelectorAll('[data-starter]')];
+  const starterRows = storyPanel.querySelectorAll('[data-starter]');
   let playerId;
   let storyState;
+  let currentMilestones;
   let storyVersion = 0;
   let lastRequest = 0;
+  let lastStarterSentAt = 0;
   const starterKeys = ['bulbasaur', 'charmander', 'squirtle'];
   function mailboxStory() {
     const taken = storyState?.startersTaken;
+    const synchronized = Boolean(ready && storyState && playerId);
     return {
-      taken: starterKeys.reduce((mask, key, index) => mask | (taken?.[key] ? 1 << index : 0), 0),
-      flags: (storyState?.sharedFlags.pokedex ? 1 : 0) | (storyState?.sharedFlags.route1_intro_done ? 2 : 0),
-      mine: starterKeys.findIndex(key => taken?.[key] && taken[key] === playerId) + 1,
+      taken: synchronized ? starterKeys.reduce((mask, key, index) => mask | (taken?.[key] ? 1 << index : 0), 0) : 0,
+      flags: synchronized ? (storyState.sharedFlags.pokedex ? 1 : 0) | (storyState.sharedFlags.route1_intro_done ? 2 : 0) : 0,
+      mine: synchronized ? starterKeys.findIndex(key => taken?.[key] === playerId) + 1 : 0,
       version: storyVersion || 1,
     };
   }
@@ -416,23 +481,23 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     storyPanel.hidden = !storyState;
     if (!storyState) return;
     const reserved = Object.values(storyState.startersTaken).includes(playerId);
-    for (const button of starterButtons) {
-      const owner = storyState.startersTaken[button.dataset.starter];
-      button.disabled = Boolean(owner) || reserved || !canReserve;
-      button.textContent = button.dataset.label + (owner === playerId ? ' (seu)' : owner ? ' (reservado)' : '');
+    for (const row of starterRows) {
+      const owner = storyState.startersTaken[row.dataset.starter];
+      row.textContent = row.dataset.label + (owner ? (owner === playerId ? ' (sua reserva)' : ' (reservado)') : ' (disponível)');
     }
     const milestones = [];
-    if (storyState.sharedFlags.pokedex) milestones.push('Pokédex entregue');
-    if (storyState.sharedFlags.route1_intro_done) milestones.push('Encontro da Rota 1 concluído');
+    if (currentMilestones?.pokedex) milestones.push('Pokédex recebida no jogo aberto');
+    else if (storyState.ownMilestones?.pokedex) milestones.push(currentMilestones
+      ? 'Pokédex registrada antes, mas ausente no jogo aberto' : 'Pokédex registrada em uma sessão anterior');
+    else if (storyState.sharedFlags.pokedex) milestones.push('A sala já chegou à Pokédex');
+    if (currentMilestones?.route1) milestones.push('Encontro da Rota 1 concluído no jogo aberto');
+    else if (storyState.ownMilestones?.route1_intro_done) milestones.push(currentMilestones
+      ? 'Encontro da Rota 1 registrado antes, mas pendente no jogo aberto' : 'Encontro da Rota 1 registrado em uma sessão anterior');
+    else if (storyState.sharedFlags.route1_intro_done) milestones.push('A sala já passou pelo encontro da Rota 1');
     document.querySelector('#story-milestone').textContent = milestones.join(' · ') || 'Aguardando os primeiros marcos da sala.';
-  }
-  for (const button of starterButtons) {
-    button.onclick = () => {
-      if (socket?.readyState === WebSocket.OPEN) {
-        storyStatus.textContent = '';
-        socket.send(JSON.stringify({ type: 'starter_claim', starter: button.dataset.starter }));
-      }
-    };
+    if (canReserve && !reserved && starterKeys.every(key => storyState.startersTaken[key])) {
+      storyStatus.textContent = 'Os três iniciais desta sala já foram reservados.';
+    }
   }
   let checkpointSample;
   let townMapOrigin;
@@ -451,6 +516,11 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       const event = JSON.parse(data);
       if (event.type?.startsWith('campaign_duel_')) { campaignDuel?.receive(event); return; }
       if (event.type === "snapshot") {
+        pairConnected = Boolean(native && roomSave);
+        roomPeers.clear();
+        for (const peer of event.roomPeers || []) roomPeers.set(peer.playerId, peer.nickname);
+        if (pairStatus) pairStatus.textContent = roomPeers.size ? 'Forme uma dupla com alguém da sala.' : 'Aguardando outro jogador com a mesma ROM.';
+        renderPairControls();
         playerId = event.playerId;
         ready = true;
         previous = "";
@@ -471,24 +541,79 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       }
       if (event.type === "party_update") partyPanel?.update(event);
       if (event.type === "party_left") partyPanel?.remove(event.playerId);
+      if (event.type === 'room_peer_joined' || event.type === 'room_peer_left') {
+        if (event.type === 'room_peer_joined') roomPeers.set(event.playerId, event.nickname);
+        else roomPeers.delete(event.playerId);
+        if (!roomInvite && !pairId && pairStatus) {
+          pairStatus.textContent = roomPeers.size ? 'Forme uma dupla com alguém da sala.' : 'Aguardando outro jogador com a mesma ROM.';
+        }
+        renderPairControls();
+      }
+      if (event.type === 'room_pair_error' && pairStatus) pairStatus.textContent = event.message;
+      if (event.type === 'campaign_pair_check' && event.id === pairId) {
+        if (event.native) {
+          const codes = { waiting: 9, verified: 10, save_changed: 11, invalid_team: 12, partner_unavailable: 13 };
+          reportNative(codes[event.status] ?? 14);
+          return;
+        }
+        const messages = {
+          waiting: 'Aguardando o parceiro conferir o save dele.',
+          checking: 'Conferindo os dois saves…',
+          verified: 'Os dois saves conferidos têm um Pokémon apto para batalha.',
+          save_changed: 'O save mudou. Sincronize e confira novamente.',
+          invalid_team: 'O save não contém um time válido com Pokémon apto para batalha.',
+          partner_unavailable: 'O seu save passou. O parceiro precisa corrigir o dele e vocês devem conferir novamente.',
+          unavailable: 'A conferência falhou. Tentem novamente.',
+        };
+        showPairCheck(messages[event.status] || '', event.status === 'checking');
+      }
+      if (event.type === 'campaign_pair') {
+        if (event.status === 'paired' && pairPanel && pairStatus) {
+          pairId = event.id;
+          pairStatus.textContent = `Em dupla com ${event.nickname}.`;
+          renderPairControls();
+        } else if (pairId === event.id) {
+          clearPair();
+          if (event.nativePair) reportNative(8);
+          if (pairStatus) pairStatus.textContent = event.status === 'left_route' ? 'A dupla foi desfeita ao sair da Rota 3.' : 'A dupla foi encerrada.';
+        }
+      }
       if (event.type === "interaction_invite") {
+        if (event.mode === 'room-pair' && !event.nativePair) {
+          roomInvite = event.status === 'pending' ? event : undefined;
+          if (pairAccept) pairAccept.hidden = !roomInvite?.incoming;
+          if (pairDecline) pairDecline.textContent = roomInvite?.incoming ? 'Recusar' : 'Cancelar convite';
+          if (pairStatus) {
+            const messages = { declined: 'Convite recusado.', expired: 'O convite expirou.',
+              cancelled: 'Convite cancelado.', unavailable: 'O jogador está indisponível.', disconnected: 'O jogador desconectou.' };
+            pairStatus.textContent = roomInvite
+              ? (event.incoming ? `${event.nickname} convidou você para formar dupla.` : `Convite enviado para ${event.nickname}.`)
+              : messages[event.status] || '';
+          }
+          renderPairControls();
+          return;
+        }
         if (event.status === 'pending' && event.incoming)
           incomingInvite = { id: event.id, mode: interactionModes.indexOf(event.mode) + 1, nickname:event.nickname };
         else if (incomingInvite?.id === event.id) incomingInvite = undefined;
-        if (reportNative(inviteFeedbackCode(event))) return;
+        if (reportNative(inviteFeedbackCode(event)) || event.nativePair) return;
         if (event.status === 'pending' && !event.incoming) interactionNotice('Convite enviado.');
         if (!event.nativeCampaign && event.status === 'expired') interactionNotice('O convite expirou.');
         if (!event.nativeCampaign && event.status === 'declined') interactionNotice('O convite foi recusado.');
+        if (event.status === 'unavailable' && event.mode === 'npc-duo') interactionNotice('O parceiro precisa continuar próximo na Rota 3.');
         if (!event.nativeCampaign && event.status === 'accepted' && event.mode === 'npc-duo') interactionNotice('Convite de dupla aceito.');
       }
-      if (event.type === "interaction_error" && !reportNative(inviteFeedbackCode(event))) interactionNotice(event.message);
+      if (event.type === "interaction_error" && !reportNative(inviteFeedbackCode(event)) && event.mode !== 'trade' && !event.nativePair) {
+        interactionNotice(event.message);
+      }
       if (event.type === "journey_event") partyPanel?.event(event);
       if (event.type === "story_state_update") {
+        if ((event.state.revision ?? 0) < (storyState?.revision ?? 0)) return;
         const sharedDex = storyState && !storyState.sharedFlags.pokedex && event.state.sharedFlags.pokedex;
         const sharedRoute = storyState && !storyState.sharedFlags.route1_intro_done && event.state.sharedFlags.route1_intro_done;
         storyState = event.state;
         storyVersion = (storyVersion % 255) + 1;
-        if (sharedDex) storyStatus.textContent = 'Cena da sala: Pokédex entregue.';
+        if (sharedDex) storyStatus.textContent = 'A sala chegou ao marco da Pokédex.';
         else if (sharedRoute) storyStatus.textContent = 'Cena da sala: encontro da Rota 1 concluído.';
         showStory();
       }
@@ -497,15 +622,21 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     };
     socket.onclose = (event) => {
       campaignDuel?.disconnected();
+      pairConnected = false;
+      roomInvite = undefined;
+      roomPeers.clear();
+      clearPair();
       ready = false;
       peers.clear();
       native?.updateTownMap(peers);
       incomingInvite = undefined;
       storyState = null;
+      currentMilestones = undefined;
+      lastRequest = 0;
       canReserve = false;
       showStory();
       partyPanel?.snapshot([], []);
-      native?.update(local, peers);
+      native?.update(local, peers, mailboxStory());
       layer.replaceChildren();
       if ([1008, 4001].includes(event.code)) {
         stopped = true;
@@ -549,25 +680,29 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       if (ready && signal?.interaction) {
         const { target, mode } = signal.interaction;
         const matches = [...peers.values()].filter(peer => parseInt(peer.playerId.slice(0, 8), 16) === target);
-        // Never start the old browser-only proposal (it could leave players unable
-        // to complete consent). Native trade requires its own end-to-end handoff.
-        if (mode === 1) interactionNotice('A troca ainda não está disponível dentro do jogo.');
-        if (mode !== 1 && matches.length === 1 && (mode === 4 || interactionModes[mode - 1])) {
+        if (mode === 7 && nativeUx) {
+          if (pairId && matches.length === 1) {
+            const revision = roomSave?.confirmedRevision?.();
+            if (revision) nativeIntent = { type: 'campaign_pair_check', source: 'native-field', id: pairId,
+              target: matches[0].playerId, revision };
+            else reportNative(11);
+          } else reportNative(4);
+        } else if (mode === 6 && nativeUx) {
+          if (pairId && matches.length === 1) {
+            nativeIntent = { type: 'campaign_pair_leave', source: 'native-field', id: pairId, target: matches[0].playerId };
+          } else reportNative(4);
+        } else if ((mode !== 1 || nativeUx) && matches.length === 1 && interactionModes[mode - 1]) {
           nativeIntent = { type: 'interaction_start', source: 'native-field', target: matches[0].playerId,
-            mode: mode === 4 ? 'npc-duo' : interactionModes[mode - 1],
+            mode: interactionModes[mode - 1],
             ...(mode === 4 ? { trainer: 'route3-janice' } : {}) };
+        } else if ((mode === 1 || mode === 5) && nativeUx) {
+          reportNative(4);
         }
       }
       if (ready && signal?.answer && incomingInvite) {
         socket.send(JSON.stringify({ type: 'interaction_reply', source:'native-field', id: incomingInvite.id, action: signal.answer === 1 ? 'accept' : 'decline' }));
         incomingInvite = undefined;
       }
-      if (ready && request && request !== lastRequest && storyState &&
-          previousLocal?.mapGroup === 4 && previousLocal?.mapNum === 3) {
-        const starter = starterKeys[request - 1];
-        if (starter) socket.send(JSON.stringify({ type: 'starter_claim', starter }));
-        lastRequest = request;
-      } else if (request === 0) lastRequest = 0;
       const inLab = Boolean(local.active && !local.fading && local.mapGroup === 4 && local.mapNum === 3);
       if (inLab !== canReserve) {
         canReserve = inLab;
@@ -578,6 +713,14 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       if (!ready) return;
       if (partyDue) {
         lastPartyAt = now;
+        if (local.active && !local.fading && local.party) {
+          const pokedex = local.party.pokedex;
+          const route1 = local.route1IntroDone;
+          if (currentMilestones?.pokedex !== pokedex || currentMilestones?.route1 !== route1) {
+            currentMilestones = { pokedex, route1 };
+            showStory();
+          }
+        }
         if (local.party) {
           const position = local.active ? local : lastMap;
           const activity = local.inBattle ? "battle" : !local.active || local.fieldMenu ? "menu" : local.busy ? "dialogue" : "explore";
@@ -638,6 +781,13 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
       if(nativeIntent && local.active && socket.readyState === WebSocket.OPEN){
         socket.send(JSON.stringify(nativeIntent));
       }
+      const starter = starterKeys[request - 1];
+      if (inLab && starter && storyState && !storyState.startersTaken[starter] &&
+          (request !== lastRequest || now - lastStarterSentAt >= 600) && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'starter_claim', starter }));
+        lastRequest = request;
+        lastStarterSentAt = now;
+      } else if (request === 0) lastRequest = 0;
       render(layer, screen, local, peers, native);
     } catch (error) {
       clearInterval(timer);
@@ -651,6 +801,8 @@ export function startMap(manager, room, rom, checkpoint, roomSave) {
     "pagehide",
     () => {
       stopped = true;
+      pairConnected = false;
+      clearPair();
       campaignDuel?.disconnected();
       clearInterval(timer);
       clearTimeout(noticeTimer);

@@ -4,7 +4,7 @@ import { checksum } from './duel-fixture.mjs';
 import { nativeRom } from '../native-profile.js';
 import { readCampaignPartySnapshot } from './duel-campaign-party.mjs';
 import { fingerprintPartyRecord } from './trade-native-settlement.mjs';
-import { buildTradeSave } from './trade-replay.mjs';
+import { buildCampaignTradeScratchSaves, buildTradeSave } from './trade-replay.mjs';
 import { buildCampaignTradeDelta } from './trade-campaign-delta.mjs';
 
 const sectors=14;
@@ -111,6 +111,16 @@ test('opposite selected slot indexes preserve the correct teammate on both seats
   const output=buildCampaignTradeDelta({...accepted(originals,slots),outputs:edited(originals,slots)});
   const [a,b]=originals.map(bytes=>readCampaignPartySnapshot(bytes).party);
   assert.deepEqual(output.map(bytes=>readCampaignPartySnapshot(bytes).party),[[b[1],a[1]],[b[0],a[0]]]);
+});
+
+test('native scratch exports must be based on the exact campaign rosters', () => {
+  const originals = [makeSave(0, 2), makeSave(1, 7)];
+  const scratch = buildCampaignTradeScratchSaves(originals);
+  const setup = { ...accepted(originals), outputs: edited(scratch) };
+  assert.deepEqual(buildCampaignTradeDelta({ ...setup, scratchBefore: scratch })
+    .map(save => readCampaignPartySnapshot(save).generation), [3, 8]);
+  assert.throws(() => buildCampaignTradeDelta({ ...setup, scratchBefore: [scratch[1], scratch[0]] }),
+    /scratch party does not match/);
 });
 
 test('candidate wraps an active generation 0xffffffff to a valid even bank',()=>{

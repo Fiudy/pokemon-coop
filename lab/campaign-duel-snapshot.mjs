@@ -1,9 +1,9 @@
+import { isRoomCode as roomCode } from '../room-code.js';
 import { createHash } from 'node:crypto';
 import { isNativeRom } from '../native-profile.js';
 import { speedchoice } from '../map.js';
 import { buildCampaignDuelFixture } from './duel-campaign-party.mjs';
 
-const roomCode = value => typeof value==='string' && /^[0-9a-f]{16}$/.test(value);
 const playerId = value => typeof value==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const acknowledged = value => (Number.isSafeInteger(value) && value>=1) ||
   (typeof value==='string' && /^"[0-9a-f]{64}"$/.test(value));

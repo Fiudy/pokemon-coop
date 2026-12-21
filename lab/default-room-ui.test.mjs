@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { isRoomCode } from '../room-code.js';
 
 const source = readFileSync(new URL('../rooms.js',import.meta.url),'utf8')
   .replace(/^import .*$/gm,'').replace(/^export /gm,'');
@@ -20,7 +21,7 @@ function setup(query, initialSecret) {
     return elements.get(id);
   };
   const context = {
-    document:{querySelector:node}, location, URL, URLSearchParams, Headers,
+    document:{querySelector:node}, location, URL, URLSearchParams, Headers, isRoomCode,
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
     fetch:async (url,options)=>{requests.push({url,options});return new Response(JSON.stringify(url.endsWith('/presence')?{players:['Trainer']}:{secret:'demo-auth'}));},
     setInterval:()=>0,
@@ -59,4 +60,12 @@ test('ordinary lobby remains available for manual entry and room creation',()=>{
   assert.equal(h.node('#room-create').hidden,false);
   assert.equal(h.node('#room-panel').open,true);
   assert.equal(h.node('#room-first-nudge').hidden,true);
+});
+
+test('a short invite entered in uppercase uses the canonical room and membership key', async () => {
+  const h = setup('?sala=ABCDEF12');
+  await h.submit();
+  assert.equal(h.requests[0].url, '/api/rooms/abcdef12/join');
+  assert.equal(h.storage.get('pokecoop-room-abcdef12'), 'demo-auth');
+  assert.equal(h.location.search, '?sala=abcdef12');
 });

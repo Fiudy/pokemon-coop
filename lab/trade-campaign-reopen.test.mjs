@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {buildTradeSave, parties, tradeCenterBoot} from './trade-replay.mjs';
+import {buildCampaignTradeScratchSaves, buildTradeSave, openNativeTradeMenu, parties, tradeCenterBoot} from './trade-replay.mjs';
 import {duelState, playSteps} from './duel-replay.mjs';
 import {loadDuelEngine} from './emulator.mjs';
 import {checksum} from './duel-fixture.mjs';
@@ -21,6 +21,8 @@ const position = state => [state.mapGroup,state.mapNum,state.x,state.y,state.ele
 
 function savedOnCampaignTile(seat){
   const bytes=buildTradeSave(seat);
+  bytes.writeUInt32LE(0x6a00 + seat, 0x0a);
+  bytes.writeUInt16LE(checksum(bytes.subarray(0,0xf24)),0xff6);
   const progress=0x1000;
   const x=seat===0?10:9;
   const y=seat===0?5:4;
@@ -59,24 +61,22 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
     saveKey:row.key,saveRevision:row.revision,slot:slots[seat],
     fingerprint:fingerprintPartyRecord(readCampaignPartySnapshot(row.bytes).party[slots[seat]]),
   }))};
-  const engine=await loadDuelEngine(assets,rom,{scratchSaves:[0,1].map(buildTradeSave)});
-  let outputs,observation;
+  const scratchSaves=buildCampaignTradeScratchSaves(source);
+  assert.ok(scratchSaves.every((save, seat) => !save.equals(source[seat])));
+  const engine=await loadDuelEngine(assets,rom,{scratchSaves});
+  let outputs,observation,scratchBefore;
   try{
     // Controller inputs through the stock menus. The right button selects
     // party slot 1; Down then chooses Trade from the row's action menu.
-    playSteps(engine,[
-      tradeCenterBoot,
-      '*U12,*A15,W100,*A,W80,*A,W105,*A,W120,*A,W160',
-      'W140,*A,W180,0A,W210,1A,W380,0A12,W370,*A,W120,0A,W380,*A,W240,W900,*A25,W600',
-      '*U36,0L,1R,W100,*U,W150,*A,W180,W420',
-    ].join(','));
+    openNativeTradeMenu(engine);
+    const flash=()=>[0,1].map(seat=>Buffer.from(engine.exportSave(seat)));
+    scratchBefore = flash();
     const observer=createNativeTradeObserver({engine,rom:nativeRom});
     const playerInputs={setKeys:engine.setKeys,advance(){engine.advance();observation=observer.sample();}};
     playSteps(playerInputs,'0R,W18,0A,W80,0D,0A,W90,1R,W18,1A,W80,1D,1A,W90,0A,W100,1A,W400');
     assert.deepEqual(observation,{phase:'confirming',slots,approvals:[false,true]});
     assert.deepEqual(parties(engine),original.rosters,'one native consent cannot exchange either slot');
-    const flash=()=>[0,1].map(seat=>Buffer.from(engine.exportSave(seat)));
-    const prior=flash().map(data=>readCampaignPartySnapshot(data).generation);
+    const prior=scratchBefore.map(data=>readCampaignPartySnapshot(data).generation);
     playSteps(playerInputs,'0A,W300,W650,W950,*A,W520,W900,*A,W400');
     assert.deepEqual(observation,{phase:'approved',slots,approvals:[true,true]});
     assert.deepEqual(parties(engine),[[25,16],[39,19]]);
@@ -98,7 +98,7 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
   const store=new TradeStore(path);
   try{
     for(const row of before)assert.equal(store.put(row.key,null,row.bytes),row.revision);
-    assert.deepEqual(settleObservedCampaignTrade(store,{grant,before,outputs,observation}),{revisions:[2,2],replayed:false});
+    assert.deepEqual(settleObservedCampaignTrade(store,{grant,before,outputs,observation,scratchBefore}),{revisions:[2,2],replayed:false});
   }finally{store.close();}
   const reopened=new TradeStore(path);
   let merged;
@@ -107,6 +107,7 @@ test('a real nonzero-slot Cable Club exchange reopens on both original campaign 
     merged=reopened.read(before.map(row=>row.key)).map(row=>row.bytes);
   }finally{reopened.close();}
   assert.deepEqual(source,backup,'neither accepted campaign input is written');
+  assert.deepEqual(merged.map(bytes => readCampaignPartySnapshot(bytes).trainer),[0x6a00,0x6a01]);
   const restored=await freshContinue(merged);
   assert.deepEqual(restored.tiles,original.tiles,'loading the merged menu saves never warps either campaign into the Cable Club');
   console.info('Campanhas sintéticas restauradas (mapa, casa, elevação):',restored.tiles);

@@ -1,10 +1,10 @@
+import { isRoomCode } from '../room-code.js';
 import {createHash} from 'node:crypto';
 import {speedchoice} from '../map.js';
 import {nativeRom} from '../native-profile.js';
 
 const physicalRoms = [speedchoice,nativeRom];
 const fields = ['room','playerId','rom','bytes'];
-const roomId = /^[0-9a-f]{16}$/;
 const playerIdPattern = /^[0-9a-f]{64}$/;
 const maxLegacyBytes = 512*1024;
 const error = (code,message)=>Object.assign(new Error(message),{code});
@@ -21,7 +21,7 @@ export function preflightCampaignSaveMigration(entries) {
     if(!entry || typeof entry!=='object' || Object.keys(entry).length!==fields.length ||
         !fields.every(field=>Object.hasOwn(entry,field)))throw invalidSource();
     const {room,playerId,rom,bytes} = entry;
-    if(typeof room!=='string' || room.length!==16 || !roomId.test(room) ||
+if(!isRoomCode(room) ||
         typeof playerId!=='string' || playerId.length!==64 || !playerIdPattern.test(playerId) ||
         !physicalRoms.includes(rom) || !(bytes instanceof Uint8Array) ||
         !bytes.byteLength || bytes.byteLength>maxLegacyBytes)throw invalidSource();

@@ -1,3 +1,4 @@
+import { isRoomCode } from '../room-code.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +18,7 @@ async function fileReadOptional(path) {
 
 function decodeKey(value) {
   const fields=typeof value==='string'?value.split(':'):[];
-  if(fields.length!==3 || !/^[0-9a-f]{16}$/.test(fields[0]) ||
+  if(fields.length!==3 || !isRoomCode(fields[0]) ||
       !/^[0-9a-f]{64}$/.test(fields[1]) || fields[2]!==speedchoice)throw contextError();
   return {room:fields[0],playerId:fields[1]};
 }

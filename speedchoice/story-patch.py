@@ -132,11 +132,14 @@ entries = text[start:end].rstrip()
 count = len(re.findall(r'^\s*\{', entries, flags=re.M))
 assert 0 < count < 255
 menu = '''
-static const u8 sCoopTrade[] = _("Troca indisponivel");
+static const u8 sCoopTrade[] = _("Trocar");
 static const u8 sCoopDuel[] = _("Duelo amistoso");
+static const u8 sCoopPair[] = _("Formar dupla");
+static const u8 sCoopCheckPair[] = _("Conferir times");
+static const u8 sCoopLeavePair[] = _("Sair da dupla");
 static const u8 sCoopCancel[] = _("Cancelar");
 static const struct MenuAction sCoopChoices[] = {
-    { sCoopTrade }, { sCoopDuel }, { sCoopCancel }
+    { sCoopTrade }, { sCoopDuel }, { sCoopPair }, { sCoopCheckPair }, { sCoopLeavePair }, { sCoopCancel }
 };
 
 '''
@@ -152,30 +155,49 @@ CoopPlayerMenu::
     waitmessage
     multichoice 0, 0, {count}, 0
     compare VAR_RESULT, 0
-    goto_if_eq CoopTradeDisabled
+    goto_if_eq CoopRequestTrade
+    compare VAR_RESULT, 1
+    goto_if_eq CoopRequestDuel
+    compare VAR_RESULT, 2
+    goto_if_eq CoopRequestPair
+    compare VAR_RESULT, 3
+    goto_if_eq CoopRequestPairCheck
+    compare VAR_RESULT, 4
+    goto_if_ne CoopPlayerMenuDone
+    msgbox CoopLeavePairText, MSGBOX_YESNO
     compare VAR_RESULT, 1
     goto_if_ne CoopPlayerMenuDone
+    specialvar VAR_RESULT, CoopLeavePair
+    goto CoopCheckRequest
+CoopRequestPairCheck:
+    specialvar VAR_RESULT, CoopCheckPair
+    goto CoopCheckRequest
+CoopRequestPair:
+    specialvar VAR_RESULT, CoopSendPair
+    goto CoopCheckRequest
+CoopRequestDuel:
     specialvar VAR_RESULT, CoopSendInteraction
+    goto CoopCheckRequest
+CoopRequestTrade:
+    specialvar VAR_RESULT, CoopSendTrade
+CoopCheckRequest:
     compare VAR_RESULT, 0
     goto_if_ne CoopPlayerMenuDone
     msgbox CoopDuelAlreadyPendingText, MSGBOX_DEFAULT
-    goto CoopPlayerMenuDone
-CoopTradeDisabled:
-    msgbox CoopTradeDisabledText, MSGBOX_DEFAULT
 CoopPlayerMenuDone:
     closemessage
     release
     end
 CoopPlayerNameText:
     .string "Jogador: {{STR_VAR_1}}.$"
-CoopTradeDisabledText:
-    .string "A troca ainda nao esta disponivel.$"
+CoopLeavePairText:
+    .string "Encerrar a dupla com este jogador?$"
 CoopDuelAlreadyPendingText:
     .string "Ja existe um convite em aberto.$"
 """
 lab.write_text(text, encoding='utf-8')
 text = specials.read_text(encoding='utf-8')
-text = text.replace('gSpecialsEnd::', '\tdef_special CoopSendInteraction\ngSpecialsEnd::')
+text = text.replace('gSpecialsEnd::', '\tdef_special CoopSendInteraction\n\tdef_special CoopSendTrade\n\tdef_special CoopSendPair\n\tdef_special CoopLeavePair\n\tdef_special CoopCheckPair\ngSpecialsEnd::')
 specials.write_text(text, encoding='utf-8')
 
 field = root / 'src/field_control_avatar.c'
@@ -222,24 +244,33 @@ CoopIncomingMenu::
     goto_if_eq CoopIncomingTrade
     compare VAR_RESULT, 2
     goto_if_eq CoopIncomingDuel
+    compare VAR_RESULT, 5
+    goto_if_eq CoopIncomingPair
     msgbox CoopDuoInvitationText, MSGBOX_YESNO
     goto CoopFinishInvitation
 CoopIncomingTrade:
-    msgbox CoopTradeUnavailableText, MSGBOX_DEFAULT
+    msgbox CoopTradeInvitationText, MSGBOX_YESNO
     goto CoopFinishInvitation
 CoopIncomingDuel:
     msgbox CoopDuelInvitationText, MSGBOX_YESNO
+    goto CoopFinishInvitation
+CoopIncomingPair:
+    msgbox CoopPairInvitationText, MSGBOX_YESNO
 CoopFinishInvitation:
     special CoopAnswerInvitation
     release
     end
-CoopTradeUnavailableText:
-    .string "A troca ainda nao esta disponivel.$"
+CoopTradeInvitationText:
+    .string "Convite de {STR_VAR_1}:\n"
+    .string "troca. Aceitar?$"
 CoopDuelInvitationText:
     .string "Convite de {STR_VAR_1}:\n"
     .string "duelo amistoso. Aceitar?$"
 CoopDuoInvitationText:
     .string "Accept an NPC duo invitation?$"
+CoopPairInvitationText:
+    .string "{STR_VAR_1} quer formar dupla.\n"
+    .string "Aceitar?$"
 
 CoopDuelFeedbackMenu::
     lock
@@ -252,6 +283,22 @@ CoopDuelFeedbackMenu::
     goto_if_eq CoopDuelFeedbackExpired
     compare VAR_RESULT, 5
     goto_if_eq CoopDuelFeedbackCancelled
+    compare VAR_RESULT, 7
+    goto_if_eq CoopPairFeedbackAccepted
+    compare VAR_RESULT, 8
+    goto_if_eq CoopPairFeedbackEnded
+    compare VAR_RESULT, 9
+    goto_if_eq CoopPairCheckWaiting
+    compare VAR_RESULT, 10
+    goto_if_eq CoopPairCheckReady
+    compare VAR_RESULT, 11
+    goto_if_eq CoopPairCheckSave
+    compare VAR_RESULT, 12
+    goto_if_eq CoopPairCheckTeam
+    compare VAR_RESULT, 13
+    goto_if_eq CoopPairCheckPartner
+    compare VAR_RESULT, 14
+    goto_if_eq CoopPairCheckRetry
     msgbox CoopFeedbackUnavailableText, MSGBOX_DEFAULT
     goto CoopDuelFeedbackDone
 CoopDuelFeedbackSent:
@@ -265,19 +312,63 @@ CoopDuelFeedbackExpired:
     goto CoopDuelFeedbackDone
 CoopDuelFeedbackCancelled:
     msgbox CoopFeedbackCancelledText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairFeedbackAccepted:
+    msgbox CoopPairAcceptedText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairFeedbackEnded:
+    msgbox CoopPairEndedText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckWaiting:
+    msgbox CoopPairCheckWaitingText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckReady:
+    msgbox CoopPairCheckReadyText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckSave:
+    msgbox CoopPairCheckSaveText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckTeam:
+    msgbox CoopPairCheckTeamText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckPartner:
+    msgbox CoopPairCheckPartnerText, MSGBOX_DEFAULT
+    goto CoopDuelFeedbackDone
+CoopPairCheckRetry:
+    msgbox CoopPairCheckRetryText, MSGBOX_DEFAULT
 CoopDuelFeedbackDone:
     release
     end
 CoopFeedbackSentText:
     .string "Convite enviado.$"
 CoopFeedbackDeclinedText:
-    .string "O outro jogador recusou o duelo.$"
+    .string "O outro jogador recusou o convite.$"
 CoopFeedbackExpiredText:
     .string "O convite expirou.$"
 CoopFeedbackUnavailableText:
-    .string "Duelo indisponivel agora.$"
+    .string "Esta opcao esta indisponivel agora.$"
 CoopFeedbackCancelledText:
     .string "Convite cancelado.$"
+CoopPairAcceptedText:
+    .string "Dupla formada!$"
+CoopPairEndedText:
+    .string "Dupla encerrada.$"
+CoopPairCheckWaitingText:
+    .string "Aguardando a conferencia do parceiro.$"
+CoopPairCheckReadyText:
+    .string "Os dois times estao aptos.$"
+CoopPairCheckSaveText:
+    .string "Salve pelo menu START e aguarde\n"
+    .string "a sincronizacao. Tente de novo.$"
+CoopPairCheckTeamText:
+    .string "Seu time salvo precisa de um\n"
+    .string "POKéMON apto para lutar.$"
+CoopPairCheckPartnerText:
+    .string "Seu parceiro precisa conferir\n"
+    .string "o time dele de novo.$"
+CoopPairCheckRetryText:
+    .string "Conferencia indisponivel.\n"
+    .string "Tentem de novo.$"
 """
 lab.write_text(text, encoding='utf-8')
 text = specials.read_text(encoding='utf-8')

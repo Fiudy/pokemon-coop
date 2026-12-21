@@ -43,4 +43,5 @@ test('a campaign duel sender gets nonblocking field feedback; recipients and ter
  assert.equal(inviteFeedbackCode({...sender,status:'declined'}),2);
  assert.equal(inviteFeedbackCode({...sender,status:'expired'}),3);
  assert.equal(inviteFeedbackCode({...sender,status:'campaign_preparing'}),6);
+ assert.equal(inviteFeedbackCode({type:'interaction_invite',mode:'room-pair',nativePair:true,status:'accepted'}),7);
 });

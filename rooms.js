@@ -1,13 +1,14 @@
 import { isNativeRom } from './native-profile.js';
 import { speedchoice } from './map.js';
+import { isRoomCode } from './room-code.js';
 
 const form = document.querySelector('#room-form');
 const session = document.querySelector('#room-session');
 const message = document.querySelector('#room-status');
 const saveButton = document.querySelector('#room-save');
 const entry = new URLSearchParams(location.search);
-const roomCode = entry.get('sala');
-const code = /^[a-f0-9]{16}$/.test(roomCode || '') ? roomCode : '';
+const roomCode = entry.get('sala')?.toLowerCase();
+const code = isRoomCode(roomCode) ? roomCode : '';
 const storageKey = room => 'pokecoop-room-' + room;
 const secret = code && localStorage.getItem(storageKey(code));
 
@@ -44,7 +45,7 @@ form.addEventListener('submit', async event => {
     const room = firstRoomVisit ? code : event.submitter?.value === 'create'
       ? (await (await api('/api/rooms', { method: 'POST' })).json()).code
       : form.elements.code.value.trim().toLowerCase();
-    if (!/^[a-f0-9]{16}$/.test(room)) throw new Error('Informe o código do convite.');
+    if (!isRoomCode(room)) throw new Error('Informe o código do convite.');
     if (!localStorage.getItem(storageKey(room))) {
       const response = await api('/api/rooms/' + room + '/join', {
         method: 'POST', body: JSON.stringify({ name })
@@ -120,8 +121,10 @@ export async function prepareRoomSave(rom) {
 
   let preloaded = !remote;
   let beginDuelHold;
+  let confirmedRevision;
   return {
     holdForDuel() { return beginDuelHold?.(); },
+    confirmedRevision() { return confirmedRevision?.(); },
     revision: () => revision,
     preload(fs, emulatorName) {
       if (!remote) return;
@@ -167,16 +170,19 @@ export async function prepareRoomSave(rom) {
         }
       }
 
-      beginDuelHold = () => {
-        // Use the last acknowledged menu save. Never fabricate a roster
-        // from live RAM, force an upload, or race another save in flight.
+      confirmedRevision = () => {
         if (duelHold || pending || !/^"[a-f0-9]{64}"$/.test(revision)) return null;
         const liveSave = manager.getSaveFile()?.slice();
         if (!liveSave || !baseline || liveSave.length !== baseline.length ||
             liveSave.some((byte,index) => byte !== baseline[index])) return null;
+        return revision;
+      };
+      beginDuelHold = () => {
+        const confirmed = confirmedRevision();
+        if (!confirmed) return null;
         duelHold = true;
         saveButton.disabled = true;
-        return { revision, release() {
+        return { revision: confirmed, release() {
           duelHold = false;
           saveButton.disabled = pending;
         }};

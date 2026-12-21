@@ -28,6 +28,14 @@ function mapHarness(t) {
     querySelectorAll() { return []; },
     append() {}, after() {}, close() {}, replaceChildren() {}, removeAttribute() {}, setAttribute() {},
   };
+  const pairPanel = { hidden: true };
+  const pairStatus = {};
+  const pairLeave = {};
+  const pairCheck = {};
+  const pairCheckStatus = {};
+  const storyMilestone = {};
+  const roomNodes = { '#room-pair': pairPanel, '#room-pair-status': pairStatus, '#room-pair-leave': pairLeave,
+    '#room-pair-check': pairCheck, '#room-pair-check-status': pairCheckStatus, '#story-milestone': storyMilestone };
   class Socket {
     static OPEN = 1;
     readyState = 1;
@@ -36,7 +44,8 @@ function mapHarness(t) {
     close() {}
   }
   const globals = {
-    document: { querySelector: () => node, createElement: () => ({ replaceChildren() {}, removeAttribute() {}, setAttribute() {} }) },
+    document: { querySelector: selector => roomNodes[selector] ?? node,
+      createElement: () => ({ replaceChildren() {}, removeAttribute() {}, setAttribute() {} }) },
     window: { addEventListener() {} },
     location: { href: 'http://localhost/', protocol: 'http:' },
     performance: { now: () => now },
@@ -52,11 +61,67 @@ function mapHarness(t) {
       : delete globalThis[key]);
   }
 
-  return { messages, connect(rom, manager, players = []) {
-    startMap(manager, { code: 'TEST' }, rom, { start(read) { readCheckpoint = read; } });
-    socket.onmessage({ data: JSON.stringify({ type: 'snapshot', playerId: 'p1', players }) });
-  }, tick(elapsed = 1000) { tick(); now += elapsed; }, sample: () => readCheckpoint() };
+  return { messages, pairPanel, pairStatus, pairLeave, pairCheck, pairCheckStatus, storyMilestone,
+    receive: event => socket.onmessage({ data: JSON.stringify(event) }),
+    disconnect: () => socket.onclose({ code: 4001 }),
+    connect(rom, manager, players = [], roomSave) {
+      startMap(manager, { code: 'TEST' }, rom, { start(read) { readCheckpoint = read; }, stop() {} }, roomSave);
+      socket.onmessage({ data: JSON.stringify({ type: 'snapshot', playerId: 'p1', players }) });
+    }, tick(elapsed = 1000) { tick(); now += elapsed; }, sample: () => readCheckpoint() };
 }
+
+test('loading an earlier state does not show historical items as received in the open game', t => {
+  const { connect, receive, tick, storyMilestone } = mapHarness(t);
+  const older = fieldSnapshot(2, nativeRom);
+  const newer = older.slice();
+  const pokedexFlag = 0x829;
+  newer[0x21000 + 0x1000 + 0x0ee0 + (pokedexFlag >> 3)] = 1 << (pokedexFlag & 7);
+  const mailbox = nativeProfileFor(nativeRom).symbols.mailbox;
+  newer[0x21000 + mailbox - 0x02000000 + 153] = 1;
+  let bytes = newer;
+  connect(nativeRom, { getState: () => bytes, Module: { HEAPU8: new Uint8Array(256) } });
+  receive({ type: 'story_state_update', state: { startersTaken: {},
+    sharedFlags: { pokedex: true, route1_intro_done: true }, ownMilestones: { pokedex: true, route1_intro_done: true } } });
+  assert.match(storyMilestone.textContent, /sessão anterior/);
+  tick();
+  assert.match(storyMilestone.textContent, /Pokédex recebida no jogo aberto/);
+  assert.match(storyMilestone.textContent, /Rota 1 concluído no jogo aberto/);
+  bytes = older;
+  tick();
+  assert.match(storyMilestone.textContent, /ausente no jogo aberto/);
+  assert.match(storyMilestone.textContent, /pendente no jogo aberto/);
+});
+
+test('the room shows the current partner, sends leave and clears the pair on disconnect', t => {
+  const { messages, connect, receive, disconnect, pairPanel, pairStatus, pairLeave } = mapHarness(t);
+  connect(nativeRom, { getState: () => fieldSnapshot(2, nativeRom) });
+  assert.equal(pairPanel.hidden, true);
+  receive({ type: 'campaign_pair', status: 'paired', id: 'pair-1', nickname: 'Bia' });
+  assert.equal(pairPanel.hidden, false);
+  assert.match(pairStatus.textContent, /Bia/);
+  pairLeave.onclick();
+  assert.deepEqual(messages.at(-1), { type: 'campaign_pair_leave', id: 'pair-1' });
+  disconnect();
+  assert.equal(pairPanel.hidden, true);
+});
+
+test('the pair check uses only a confirmed room save and shows the response in the room', t => {
+  const { messages, connect, receive, pairCheck, pairCheckStatus } = mapHarness(t);
+  let revision;
+  connect(speedchoice, { getState: () => fieldSnapshot(2) }, [], { confirmedRevision: () => revision });
+  receive({ type: 'campaign_pair', status: 'paired', id: 'pair-1', nickname: 'Bia' });
+  pairCheck.onclick();
+  assert.match(pairCheckStatus.textContent, /sincronização/);
+  assert.equal(messages.length, 0);
+  revision = `"${'a'.repeat(64)}"`;
+  pairCheck.onclick();
+  assert.deepEqual(messages.at(-1), { type: 'campaign_pair_check', id: 'pair-1', revision });
+  receive({ type: 'campaign_pair_check', status: 'checking', id: 'pair-1' });
+  assert.equal(pairCheck.disabled, true);
+  receive({ type: 'campaign_pair_check', status: 'verified', id: 'pair-1' });
+  assert.equal(pairCheck.disabled, false);
+  assert.match(pairCheckStatus.textContent, /apt[oa] para batalha/);
+});
 
 test('checkpoint tracks native elevation immediately while room presence smooths a transition', t => {
   const { messages, connect, tick, sample } = mapHarness(t);
@@ -86,6 +151,39 @@ test('native recap playback is never read as live field on any registered profil
     }
   }
   assert.equal(readMapState(fieldSnapshot(2,speedchoice,2,0x0203af0e),speedchoice,true).active,true);
+});
+
+test('the native starter request waits for room state and only the owner receives a mailbox confirmation', t => {
+  const { messages, connect, receive, disconnect, tick } = mapHarness(t);
+  const bytes = fieldSnapshot(2, nativeRom);
+  bytes[0x21000 + 0x1004] = 4;
+  bytes[0x21000 + 0x1005] = 3;
+  const heap = new Uint8Array(256);
+  const mailbox = new DataView(heap.buffer);
+  mailbox.setUint32(0, 0x434f4f50, true);
+  mailbox.setUint32(16, 0x4557524d, true);
+  mailbox.setUint8(152, 2);
+  connect(nativeRom, { getState: () => bytes, Module: { HEAPU8: heap } });
+  tick();
+  mailbox.setUint32(12, 1, true);
+  tick();
+  assert.equal(mailbox.getUint8(151), 0);
+  assert.equal(messages.some(message => message.type === 'starter_claim'), false);
+
+  const story = (revision, startersTaken) => receive({ type: 'story_state_update', state: {
+    revision, startersTaken, sharedFlags: {},
+  } });
+  story(0, { bulbasaur: null, charmander: null, squirtle: null });
+  tick();
+  assert.deepEqual(messages.at(-1), { type: 'starter_claim', starter: 'charmander' });
+  story(2, { bulbasaur: 'partner', charmander: 'p1', squirtle: null });
+  story(1, { bulbasaur: 'partner', charmander: null, squirtle: null });
+  tick();
+  assert.equal(mailbox.getUint8(148), 3);
+  assert.equal(mailbox.getUint8(151), 2);
+  disconnect();
+  assert.equal(mailbox.getUint8(148), 0);
+  assert.equal(mailbox.getUint8(151), 0);
 });
 
 test('starting recap clears presence and native peers once, skips checkpoints, then republishes live tile', t => {

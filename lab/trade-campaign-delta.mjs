@@ -40,7 +40,7 @@ function rebuildNextBank(source,previous,selectedSlot,receivedRecord) {
 // canonical SRAM: no new Pokédex flags, warp, money, bag, checkpoints, box or
 // another teammate ever come from that output. Persist only via dual CAS bound
 // to the grant; no files, databases or browser inputs are accessed here.
-export function buildCampaignTradeDelta({grant,before,outputs}={}) {
+export function buildCampaignTradeDelta({grant,before,outputs,scratchBefore}={}) {
   if (grant?.rom !== nativeRom) throw Error('Expected pinned native ROM');
   if (!Array.isArray(before)||before.length!==2||!Array.isArray(outputs)||outputs.length!==2||
       !Array.isArray(grant.changes)||grant.changes.length!==2||
@@ -49,8 +49,21 @@ export function buildCampaignTradeDelta({grant,before,outputs}={}) {
 
   const snapshots=Array.from(before,entry=>({...entry,bytes:flashImage(entry?.bytes)}));
   const exports=Array.from(outputs,flashImage);
-  verifyNativeTradeOutputs({grant,before:snapshots,outputs:exports});
   const previous=snapshots.map(entry=>readCampaignPartySnapshot(entry.bytes));
+  let nativeSnapshots = snapshots;
+  if (scratchBefore !== undefined) {
+    if (!Array.isArray(scratchBefore) || scratchBefore.length !== 2) throw Error('Expected two native scratch saves');
+    nativeSnapshots = snapshots.map((entry, seat) => {
+      const bytes = flashImage(scratchBefore[seat]);
+      const { party } = readCampaignPartySnapshot(bytes);
+      if (party.length !== previous[seat].party.length ||
+          party.some((record, slot) => !record.equals(previous[seat].party[slot]))) {
+        throw Error('Native scratch party does not match the approved campaign save');
+      }
+      return { ...entry, bytes };
+    });
+  }
+  verifyNativeTradeOutputs({grant,before:nativeSnapshots,outputs:exports});
   const next=exports.map(readCampaignPartySnapshot);
   const received=[0,1].map(seat=>{
     const offered=previous[seat^1].party[grant.changes[seat^1].slot];

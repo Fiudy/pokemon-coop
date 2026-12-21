@@ -117,6 +117,10 @@ Todos os itens abaixo usam dados sintéticos e ficam fora das rotas ativas do jo
 
 Próximo aceite de jogo continua sendo duas máquinas físicas em LAN privada. A execução em loopback não substitui esse teste.
 
+## Itens do começo da história
+
+Com `POKECOOP_LINK_ASSETS` e `POKECOOP_FIRERED_ROM` configurados, rode `node --test lab/native-story-items.test.mjs`. Os cenários usam saves sintéticos e acionam os diálogos com os controles do mGBA. A suíte verifica a Poção da Rota 1, o pacote no Mart de Viridian, a troca do pacote pela Pokédex e pelas cinco Poké Bolas no laboratório, e o Mapa da Cidade entregue por Daisy. Ela também cobre a repetição da conversa e a retomada da Poção após um save nativo.
+
 ## Save do jogo e retomada automática
 
 São duas coisas diferentes. O **save do jogo** é feito em **Start → Salvar** no FireRed e deve ser sincronizado com a sala. A **retomada automática** guarda um estado do emulador e só deve ser aceita se a ROM, a revisão do save, o mapa, o quadrado e a altura coincidirem. Sem confirmação de sincronização, fechar a aba não garante que o último passo seja recuperado.

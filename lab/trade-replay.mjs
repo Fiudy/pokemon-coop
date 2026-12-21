@@ -1,9 +1,20 @@
 import { buildDuelSave, checksum } from './duel-fixture.mjs';
 import assert from 'node:assert/strict';
 import { advance, duelState, playSteps } from './duel-replay.mjs';
-import { readCampaignPartySnapshot } from './duel-campaign-party.mjs';
+import { buildCampaignDuelFixture, readCampaignPartySnapshot } from './duel-campaign-party.mjs';
 
 export const tradeCenterBoot = 'W180,W500,*S,W60,*A,W100,*A,W160,*A20,W310,*A15,W160';
+
+export function buildCampaignTradeScratchSaves(campaignSaves) {
+  if (!Array.isArray(campaignSaves) || campaignSaves.length !== 2) throw new TypeError('Expected two campaign saves');
+  return Array.from(campaignSaves, (save, seat) => {
+    const scratch = buildCampaignDuelFixture(seat, save);
+    if (readCampaignPartySnapshot(scratch).party.length < 2) {
+      throw new Error('The native Trade Center requires two Pokémon on each team');
+    }
+    return scratch;
+  });
+}
 
 export function buildTradeSave(seat) {
   const save = buildDuelSave(seat);
@@ -32,13 +43,21 @@ export function parties(engine) {
   return duelState(engine).map(seat => seat.party?.party?.map(mon => mon.species));
 }
 
-export function playNativeTrade(engine,{expectedInitial,expectedFinal}) {
+export function openNativeTradeMenu(engine, onLoaded) {
   playSteps(engine,tradeCenterBoot);
-  assert.deepEqual(parties(engine),expectedInitial,'both parties are loaded before the link interaction');
+  onLoaded?.();
   playSteps(engine,[
     '*U12,*A15,W100,*A,W80,*A,W105,*A,W120,*A,W160', // attendant, Trade Center, original Save prompts
     'W140,*A,W180,0A,W210,1A,W380,0A12,W370,*A,W120,0A,W380,*A,W240,W900,*A25,W600', // native 2-seat link and warp
     '*U36,0L,1R,W100,*U,W150,*A,W180,W420', // take the two chairs
+  ].join(','));
+}
+
+export function playNativeTrade(engine,{expectedInitial,expectedFinal}) {
+  openNativeTradeMenu(engine, () => {
+    assert.deepEqual(parties(engine),expectedInitial,'both parties are loaded before the link interaction');
+  });
+  playSteps(engine,[
     '0A,W80,0D,0A,W90,1A,W80,1D,1A,W90', // both first mons, Summary -> Trade
     '0A,W100,1A,W400', // open native YES/NO, then confirm only BLAIR
   ].join(','));

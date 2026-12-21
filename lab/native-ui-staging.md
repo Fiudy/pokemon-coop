@@ -39,3 +39,17 @@ até o fluxo de seleção, confirmação e transferência efetiva estar homologa
 
 Depois da troca, o próximo marco de campanha é um 2v2 completo em Janice,
 preservando o solo e atribuindo o resultado apenas a quem cumpriu o encontro.
+
+## Critérios para o coop completo
+
+1. A identidade da dupla permanece separada das atividades. Os parceiros podem iniciar uma atividade sem dissolver a dupla. Validar em dois dispositivos na mesma rede, incluindo retorno à mesma vaga após uma queda.
+2. A troca pode ser iniciada ao encontrar outro jogador disponível no mapa, a qualquer ponto da campanha em que ambos tenham um Pokémon apto para oferecer. Convite, aceite, escolha, confirmações, cancelamento e resultado acontecem no jogo. Validar saída para o mapa, retomada após queda e gravação atômica dos dois saves autenticados. O fluxo web de laboratório continua restrito aos testes.
+3. O inicial é escolhido na Pokébola e usa a confirmação da sala. Cobrir escolhas simultâneas, reconexão, retomada após reserva e após entrega. Validar a entrega no jogo e definir o tratamento de reservas abandonadas e salas com mais de três identidades.
+4. Validar a Janice com dois controles e crédito persistente por jogador. Depois expandir os encontros e a cobertura de itens e recompensas dos próximos capítulos.
+5. Homologar Wi-Fi entre dois dispositivos. Para emuladores externos, validar primeiro o transporte do link do GBA em um emulador escolhido e a retomada de sessão. Medir a necessidade de Bluetooth depois dessa prova.
+
+O patch de ROM já contém a opção **Trocar** e o diálogo nativo de aceite ou recusa. A sala padrão responde com indisponibilidade até existir uma sessão nativa integrada aos saves da campanha. Para homologar o patch, compile a ROM, registre o perfil do mesmo ELF e exercite o fluxo com dois consoles emulados antes de promover a revisão.
+
+No laboratório, a sessão agora pode abrir o Cable Club com cópias dos times de dois saves de campanha. A verificação compara as equipes copiadas com as originais antes de aplicar o resultado. A gravação experimental preserva o treinador e a posição de cada save original. O Cable Club desta ROM exige pelo menos dois Pokémon em cada equipe.
+
+O patch também oferece **Formar dupla**, **Conferir times** e **Sair da dupla** ao pressionar A diante do parceiro. O servidor verifica a proximidade no convite e no aceite e confirma a identidade do parceiro nas ações da dupla. Cada jogador usa **Conferir times** para enviar a revisão do próprio save. O resultado aparece no jogo. Os controles da sala continuam disponíveis para ROMs anteriores e para quem está fora do mapa do parceiro.

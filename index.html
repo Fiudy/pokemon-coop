@@ -86,15 +86,32 @@
           <ol id="party-feed" aria-label="Eventos recentes"></ol>
         </details>
 
+        <section id="room-pair" class="rail-panel" aria-label="Dupla da sala" hidden>
+          <p id="room-pair-status" role="status"></p>
+          <div id="room-pair-choose" class="action-row" hidden>
+            <label>Parceiro <select id="room-pair-peer"></select></label>
+            <button id="room-pair-invite" type="button">Convidar</button>
+          </div>
+          <div id="room-pair-reply" class="action-row" hidden>
+            <button id="room-pair-accept" type="button">Aceitar</button>
+            <button id="room-pair-decline" type="button">Recusar</button>
+          </div>
+          <div id="room-pair-actions" class="action-row" hidden>
+            <button id="room-pair-check" type="button">Conferir saves da dupla</button>
+            <button id="room-pair-leave" type="button">Sair da dupla</button>
+          </div>
+          <p id="room-pair-check-status" role="status"></p>
+        </section>
+
         <details id="story-panel" class="rail-panel" hidden>
           <summary>História da sala</summary>
           <p id="story-milestone"></p>
-          <p>Escolha uma Pokébola no laboratório para reservar seu inicial. Você também pode reservar pelo painel.</p>
-          <div class="action-row">
-            <button type="button" data-starter="bulbasaur" data-label="Bulbasaur">Bulbasaur</button>
-            <button type="button" data-starter="charmander" data-label="Charmander">Charmander</button>
-            <button type="button" data-starter="squirtle" data-label="Squirtle">Squirtle</button>
-          </div>
+          <p>Escolha seu inicial na Pokébola do laboratório, dentro do jogo. Cada jogador recebe seus itens de história no próprio jogo.</p>
+          <ul>
+            <li data-starter="bulbasaur" data-label="Bulbasaur">Bulbasaur</li>
+            <li data-starter="charmander" data-label="Charmander">Charmander</li>
+            <li data-starter="squirtle" data-label="Squirtle">Squirtle</li>
+          </ul>
           <p id="story-status" role="status"></p>
         </details>
       </aside>

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { isRoomCode } from '../room-code.js';
 
 test('SRAM changed while awaiting server acknowledgement is uploaded on the next interval', async () => {
   const source = (await readFile(new URL('../rooms.js', import.meta.url), 'utf8'))
@@ -13,7 +14,8 @@ test('SRAM changed while awaiting server acknowledgement is uploaded on the next
   const puts = [];
   const save = new Uint8Array([0]);
   const context = {
-    location: { search: '?sala=0123456789abcdef' },
+    location: { search: '?sala=1234abcd' },
+    isRoomCode,
     localStorage: { getItem: () => 'qa-secret' },
     URLSearchParams,
     Headers,

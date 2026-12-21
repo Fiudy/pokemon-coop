@@ -131,15 +131,40 @@ bool8 CoopOpenInteraction(s16 x, s16 y, u8 elevation)
     return TRUE;
 }
 
-u16 CoopSendInteraction(void)
+static u16 CoopSendInteractionMode(u8 mode)
 {
     if (sDuelPending && gCoopMailbox.heartbeat - sDuelRequestedAt < 1920)
         return FALSE;
     sDuelPending = TRUE;
     sDuelRequestedAt = gCoopMailbox.heartbeat;
-    gCoopMailbox.interactionMode = 2;
+    gCoopMailbox.interactionMode = mode;
     gCoopMailbox.interactionSequence++;
     return TRUE;
+}
+
+u16 CoopSendInteraction(void)
+{
+    return CoopSendInteractionMode(2);
+}
+
+u16 CoopSendTrade(void)
+{
+    return CoopSendInteractionMode(1);
+}
+
+u16 CoopSendPair(void)
+{
+    return CoopSendInteractionMode(5);
+}
+
+u16 CoopLeavePair(void)
+{
+    return CoopSendInteractionMode(6);
+}
+
+u16 CoopCheckPair(void)
+{
+    return CoopSendInteractionMode(7);
 }
 
 u16 CoopDuelFeedbackKind(void)
@@ -214,7 +239,7 @@ void CoopAnswerInvitation(void)
     if (gCoopMailbox.incomingMode != sOpenInvitationMode ||
         gCoopMailbox.incomingSequence != sOpenInvitation)
         return;
-    gCoopMailbox.incomingAnswer = sOpenInvitationMode != 1 && gSpecialVar_Result == 1 ? 1 : 2;
+    gCoopMailbox.incomingAnswer = gSpecialVar_Result == 1 ? 1 : 2;
     gCoopMailbox.answeredSequence = sOpenInvitation;
 }
 
@@ -322,7 +347,8 @@ void CoopUpdate(void)
         if (gCoopMailbox.version == version)
         {
             sLastFeedback = sequence;
-            if (sDuelPending && gCoopMailbox.heartbeat - sDuelRequestedAt < 1920 && kind >= 1 && kind <= 6)
+            if ((kind >= 7 && kind <= 14) ||
+                (sDuelPending && gCoopMailbox.heartbeat - sDuelRequestedAt < 1920 && kind >= 1 && kind <= 6))
             {
                 sDuelPending = kind == 1;
                 sFeedbackKind = kind;

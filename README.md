@@ -4,11 +4,13 @@ Execute `docker compose up --build -d` e abra http://localhost:8080.
 
 ## Sala fixa para jogar em LAN
 
-Configure uma vez no arquivo local `.env`: `POKECOOP_DEFAULT_ROOM=` seguido do código de 16 caracteres da sala atual (o valor que aparece depois de `sala=` no link anterior). Use o código existente para preservar as campanhas; a configuração não move nem apaga saves. Para um servidor novo, pode usar um código novo com 16 dígitos hexadecimais. Depois de iniciar o Compose com essa configuração, abrir o endereço sem `?sala=` leva automaticamente à sala fixa. Na primeira visita, o jogador só precisa informar seu nome e entrar; a ROM Coop homologada carrega automaticamente na sala fixa. Para escolher o tamanho da janela antes de carregar a ROM, abra `/?inicio=manual`. Selecione um arquivo manualmente só ao escolher essa opção. As próximas visitas reaproveitam sua identidade no mesmo perfil **e no mesmo endereço**: alternar entre `localhost` e o IP da rede no mesmo PC separa os dados locais do navegador.
+Configure uma vez no arquivo local `.env`: `POKECOOP_DEFAULT_ROOM=` seguido do código da sala, o valor depois de `sala=` no link. Use o código existente para preservar as campanhas. A configuração não move nem apaga saves. Para um servidor novo, use um código de 8 caracteres hexadecimais. Depois de iniciar o Compose com essa configuração, abrir o endereço sem `?sala=` leva automaticamente à sala fixa. Na primeira visita, o jogador só precisa informar seu nome e entrar; a ROM Coop homologada carrega automaticamente na sala fixa. Para escolher o tamanho da janela antes de carregar a ROM, abra `/?inicio=manual`. Selecione um arquivo manualmente só ao escolher essa opção. As próximas visitas reaproveitam sua identidade no mesmo perfil **e no mesmo endereço**: alternar entre `localhost` e o IP da rede no mesmo PC separa os dados locais do navegador.
 
 O convidado abre `http://IP-DO-HOST:8080/` do próprio computador; `localhost` só aponta para quem hospeda. Para gerenciar outra sala, use `/?lobby=1` ou abra diretamente um link de sala específico. Estar no lobby não basta para ver o avatar: iniciem a ROM Coop e estejam no mesmo mapa.
 
 ## Jogar em uma sala
+
+Salas novas usam códigos de 8 caracteres. Convites existentes de 16 caracteres continuam válidos.
 
 1. Informe seu nome e clique em **Criar sala**. Compartilhe o convite com os amigos.
 2. Cada jogador abre o convite e informa seu nome. Use **Jogar na sala** ou **Janela compacta** para baixar e iniciar a ROM da sala. Use **Trocar ROM** para carregar outro arquivo manualmente.
@@ -50,7 +52,7 @@ O painel **Jornada juntos** mostra o time, HP, atividade, insígnias e mapa dos 
 
 ## História da sala
 
-No laboratório, **História da sala** permite reservar um inicial por jogador. As reservas são exclusivas no laboratório e no painel e ficam no volume de dados da sala. No jogo, confirme uma Pokébola para solicitar a reserva. O script entrega o Pokémon quando a sala confirma. Se o servidor ficar indisponível, a espera termina depois de 120 quadros e o jogador pode tentar novamente. O painel também registra quando um jogador obtém a Pokédex. Esse registro informa o grupo sem alterar os saves individuais.
+No jogo, confirme uma Pokébola no laboratório para solicitar o inicial. A reserva é exclusiva por sala e fica no volume de dados da sala. O script entrega o Pokémon quando a sala confirma. Se o servidor ficar indisponível, a espera termina depois de 120 quadros e o jogador pode tentar novamente. **História da sala** acompanha a disponibilidade, a reserva e o marco da Pokédex. O registro informa o grupo sem alterar os saves individuais.
 
 
 O mailbox acrescenta a máscara de iniciais em +0x94, marcos em +0x95, versão em +0x96, reserva do jogador em +0x97, pedido da ROM em +0x98 e relato da Rota 1 em +0x99. Os marcos mudam avisos e diálogos. Cada jogador ainda recebe a própria Pokédex pelo roteiro local, e a cena guiada da Rota 1 continua executando os passos que preparam o laboratório.
